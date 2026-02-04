@@ -1,0 +1,66 @@
+# AFNet-v3 Configuration
+# Training configuration for Synapse Multi-Organ Segmentation
+
+# ===================
+# Data Configuration
+# ===================
+data_dir: "./data/synapse"
+num_classes: 9
+img_size: 224
+
+# ===================
+# Model Configuration
+# ===================
+pretrained: true
+encoder_lr_scale: 0.1
+
+# Model architecture (AFNet-v3 defaults)
+hybrid_out_channels: 128
+bottleneck_channels: 256
+decoder_channels: [256, 128, 64, 32]
+dropout_rate: 0.1
+
+# ===================
+# Training Configuration
+# ===================
+epochs: 100
+batch_size: 8
+num_workers: 4
+
+# Optimizer
+lr: 0.0001
+weight_decay: 0.00001
+
+# Loss weights
+dice_weight: 1.0
+ce_weight: 1.0
+deep_supervision: true
+
+# Training settings
+seed: 42
+amp: true  # Automatic Mixed Precision
+grad_clip: 1.0
+
+# ===================
+# Checkpointing
+# ===================
+output_dir: "./outputs"
+save_freq: 10
+
+# Early stopping
+patience: 15
+
+# ===================
+# Evaluation
+# ===================
+# Class names for Synapse dataset
+class_names:
+  - "Background"
+  - "Spleen"
+  - "Right Kidney"
+  - "Left Kidney"
+  - "Gallbladder"
+  - "Esophagus"
+  - "Liver"
+  - "Stomach"
+  - "Aorta"

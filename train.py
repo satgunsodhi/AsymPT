@@ -1,0 +1,521 @@
+"""
+AFNet-v3: Training Script
+
+Complete training pipeline for AFNet-v3 on Synapse Multi-Organ dataset.
+
+Usage:
+    python train.py --config configs/config.yaml
+    python train.py --data_dir /path/to/synapse --epochs 100 --batch_size 8
+"""
+
+import os
+import sys
+import argparse
+import yaml
+import time
+import random
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.cuda.amp import GradScaler, autocast
+from torch.utils.tensorboard import SummaryWriter
+from tqdm import tqdm
+
+# Add project root to path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from models import AFNetV3, count_parameters
+from datasets import SynapseDataModule
+from utils import (
+    CombinedLoss, 
+    DeepSupervisionLoss,
+    SegmentationMetrics,
+    AverageMeter,
+    plot_training_curves,
+    save_predictions_batch
+)
+
+
+def set_seed(seed: int = 42):
+    """Set random seed for reproducibility."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
+def get_args():
+    """Parse command line arguments."""
+    parser = argparse.ArgumentParser(description='Train AFNet-v3')
+    
+    # Data arguments
+    parser.add_argument('--data_dir', type=str, default='./data/synapse',
+                        help='Path to dataset directory')
+    parser.add_argument('--config', type=str, default=None,
+                        help='Path to config YAML file')
+    
+    # Model arguments
+    parser.add_argument('--num_classes', type=int, default=9,
+                        help='Number of segmentation classes')
+    parser.add_argument('--pretrained', action='store_true', default=True,
+                        help='Use pretrained encoder')
+    
+    # Training arguments
+    parser.add_argument('--epochs', type=int, default=100,
+                        help='Number of training epochs')
+    parser.add_argument('--batch_size', type=int, default=8,
+                        help='Batch size')
+    parser.add_argument('--lr', type=float, default=1e-4,
+                        help='Learning rate')
+    parser.add_argument('--weight_decay', type=float, default=1e-5,
+                        help='Weight decay')
+    parser.add_argument('--encoder_lr_scale', type=float, default=0.1,
+                        help='Learning rate scale for encoder')
+    
+    # Loss arguments
+    parser.add_argument('--dice_weight', type=float, default=1.0,
+                        help='Dice loss weight')
+    parser.add_argument('--ce_weight', type=float, default=1.0,
+                        help='Cross-entropy loss weight')
+    parser.add_argument('--deep_supervision', action='store_true', default=True,
+                        help='Use deep supervision')
+    
+    # Training settings
+    parser.add_argument('--num_workers', type=int, default=4,
+                        help='Number of data loading workers')
+    parser.add_argument('--seed', type=int, default=42,
+                        help='Random seed')
+    parser.add_argument('--amp', action='store_true', default=True,
+                        help='Use automatic mixed precision')
+    parser.add_argument('--grad_clip', type=float, default=1.0,
+                        help='Gradient clipping norm')
+    
+    # Checkpointing
+    parser.add_argument('--output_dir', type=str, default='./outputs',
+                        help='Output directory')
+    parser.add_argument('--save_freq', type=int, default=10,
+                        help='Save checkpoint every N epochs')
+    parser.add_argument('--resume', type=str, default=None,
+                        help='Resume from checkpoint')
+    
+    # Early stopping
+    parser.add_argument('--patience', type=int, default=15,
+                        help='Early stopping patience')
+    
+    args = parser.parse_args()
+    
+    # Load config if provided
+    if args.config is not None:
+        with open(args.config, 'r') as f:
+            config = yaml.safe_load(f)
+        
+        # Override args with config
+        for key, value in config.items():
+            if hasattr(args, key):
+                setattr(args, key, value)
+    
+    return args
+
+
+class Trainer:
+    """
+    AFNet-v3 Trainer class.
+    
+    Handles:
+    - Model training with mixed precision
+    - Validation and metrics computation
+    - Checkpointing and early stopping
+    - TensorBoard logging
+    """
+    
+    def __init__(self, args):
+        self.args = args
+        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        
+        # Set seed
+        set_seed(args.seed)
+        
+        # Setup output directory
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        self.output_dir = Path(args.output_dir) / f'run_{timestamp}'
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Save config
+        with open(self.output_dir / 'config.yaml', 'w') as f:
+            yaml.dump(vars(args), f)
+        
+        # Initialize components
+        self._init_data()
+        self._init_model()
+        self._init_optimizer()
+        self._init_loss()
+        self._init_metrics()
+        self._init_logging()
+        
+        # Training state
+        self.start_epoch = 0
+        self.best_dice = 0.0
+        self.patience_counter = 0
+        
+        # Load checkpoint if resuming
+        if args.resume:
+            self._load_checkpoint(args.resume)
+    
+    def _init_data(self):
+        """Initialize data loaders."""
+        print(f"\nInitializing data from {self.args.data_dir}...")
+        
+        self.data_module = SynapseDataModule(
+            data_dir=self.args.data_dir,
+            batch_size=self.args.batch_size,
+            num_workers=self.args.num_workers,
+            img_size=224
+        )
+        
+        self.train_loader = self.data_module.train_dataloader()
+        self.val_loader = self.data_module.val_dataloader()
+        
+        print(f"  Train samples: {len(self.data_module.train_dataset)}")
+        print(f"  Val samples: {len(self.data_module.val_dataset)}")
+    
+    def _init_model(self):
+        """Initialize model."""
+        print("\nInitializing AFNet-v3...")
+        
+        self.model = AFNetV3(
+            num_classes=self.args.num_classes,
+            pretrained=self.args.pretrained,
+            use_deep_supervision=self.args.deep_supervision
+        )
+        
+        self.model = self.model.to(self.device)
+        
+        # Print parameter count
+        params = count_parameters(self.model)
+        print(f"  Total parameters: {params['total']:,}")
+        print(f"  Trainable parameters: {params['trainable']:,}")
+        print(f"  Encoder parameters: {params.get('encoder', 0):,}")
+        print(f"  Hybrid block parameters: {params.get('hybrid_block', 0):,}")
+    
+    def _init_optimizer(self):
+        """Initialize optimizer and scheduler."""
+        # Get parameter groups with different learning rates
+        param_groups = self.model.get_parameter_groups(
+            base_lr=self.args.lr,
+            encoder_lr_scale=self.args.encoder_lr_scale
+        )
+        
+        self.optimizer = optim.AdamW(
+            param_groups,
+            weight_decay=self.args.weight_decay
+        )
+        
+        # Cosine annealing scheduler
+        self.scheduler = optim.lr_scheduler.CosineAnnealingLR(
+            self.optimizer,
+            T_max=self.args.epochs,
+            eta_min=1e-6
+        )
+        
+        # Mixed precision
+        self.scaler = GradScaler() if self.args.amp else None
+    
+    def _init_loss(self):
+        """Initialize loss function."""
+        base_loss = CombinedLoss(
+            num_classes=self.args.num_classes,
+            dice_weight=self.args.dice_weight,
+            ce_weight=self.args.ce_weight
+        )
+        
+        if self.args.deep_supervision:
+            self.criterion = DeepSupervisionLoss(
+                base_loss=base_loss,
+                weights=[1.0, 0.4, 0.2]
+            )
+        else:
+            self.criterion = base_loss
+    
+    def _init_metrics(self):
+        """Initialize metrics."""
+        self.train_metrics = SegmentationMetrics(
+            num_classes=self.args.num_classes,
+            include_background=False
+        )
+        
+        self.val_metrics = SegmentationMetrics(
+            num_classes=self.args.num_classes,
+            include_background=False
+        )
+    
+    def _init_logging(self):
+        """Initialize TensorBoard logging."""
+        self.writer = SummaryWriter(self.output_dir / 'tensorboard')
+        
+        # History for plotting
+        self.history = {
+            'train_loss': [],
+            'val_loss': [],
+            'train_dice': [],
+            'val_dice': []
+        }
+    
+    def _save_checkpoint(self, epoch: int, is_best: bool = False):
+        """Save model checkpoint."""
+        checkpoint = {
+            'epoch': epoch,
+            'model_state_dict': self.model.state_dict(),
+            'optimizer_state_dict': self.optimizer.state_dict(),
+            'scheduler_state_dict': self.scheduler.state_dict(),
+            'best_dice': self.best_dice,
+            'history': self.history,
+            'args': vars(self.args)
+        }
+        
+        # Save latest
+        torch.save(checkpoint, self.output_dir / 'latest.pth')
+        
+        # Save best
+        if is_best:
+            torch.save(checkpoint, self.output_dir / 'best_model.pth')
+        
+        # Save periodic
+        if (epoch + 1) % self.args.save_freq == 0:
+            torch.save(checkpoint, self.output_dir / f'checkpoint_epoch{epoch+1}.pth')
+    
+    def _load_checkpoint(self, path: str):
+        """Load checkpoint."""
+        print(f"\nLoading checkpoint from {path}...")
+        
+        checkpoint = torch.load(path, map_location=self.device)
+        
+        self.model.load_state_dict(checkpoint['model_state_dict'])
+        self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+        self.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+        
+        self.start_epoch = checkpoint['epoch'] + 1
+        self.best_dice = checkpoint['best_dice']
+        self.history = checkpoint.get('history', self.history)
+        
+        print(f"  Resumed from epoch {self.start_epoch}, best Dice: {self.best_dice:.4f}")
+    
+    def train_epoch(self, epoch: int) -> dict:
+        """Train for one epoch."""
+        self.model.train()
+        self.train_metrics.reset()
+        
+        loss_meter = AverageMeter('loss')
+        dice_meter = AverageMeter('dice')
+        
+        pbar = tqdm(self.train_loader, desc=f'Epoch {epoch+1}/{self.args.epochs} [Train]')
+        
+        for batch_idx, batch in enumerate(pbar):
+            images = batch['image'].to(self.device)
+            labels = batch['label'].to(self.device)
+            
+            self.optimizer.zero_grad()
+            
+            # Forward pass with mixed precision
+            with autocast(enabled=self.args.amp):
+                outputs = self.model(images)
+                
+                if self.args.deep_supervision:
+                    losses = self.criterion(outputs, labels)
+                else:
+                    losses = self.criterion(outputs['seg'], labels)
+                
+                loss = losses['total']
+            
+            # Backward pass
+            if self.scaler is not None:
+                self.scaler.scale(loss).backward()
+                
+                # Gradient clipping
+                if self.args.grad_clip > 0:
+                    self.scaler.unscale_(self.optimizer)
+                    torch.nn.utils.clip_grad_norm_(
+                        self.model.parameters(), 
+                        self.args.grad_clip
+                    )
+                
+                self.scaler.step(self.optimizer)
+                self.scaler.update()
+            else:
+                loss.backward()
+                
+                if self.args.grad_clip > 0:
+                    torch.nn.utils.clip_grad_norm_(
+                        self.model.parameters(),
+                        self.args.grad_clip
+                    )
+                
+                self.optimizer.step()
+            
+            # Update metrics
+            with torch.no_grad():
+                pred = torch.argmax(outputs['seg'], dim=1)
+                self.train_metrics.update(pred, labels)
+            
+            loss_meter.update(loss.item(), images.size(0))
+            
+            # Update progress bar
+            pbar.set_postfix({
+                'loss': f'{loss_meter.avg:.4f}',
+            })
+        
+        # Compute epoch metrics
+        metrics = self.train_metrics.compute()
+        metrics['loss'] = loss_meter.avg
+        
+        return metrics
+    
+    @torch.no_grad()
+    def validate(self, epoch: int) -> dict:
+        """Validate model."""
+        self.model.eval()
+        self.val_metrics.reset()
+        
+        loss_meter = AverageMeter('loss')
+        
+        pbar = tqdm(self.val_loader, desc=f'Epoch {epoch+1}/{self.args.epochs} [Val]')
+        
+        for batch_idx, batch in enumerate(pbar):
+            images = batch['image'].to(self.device)
+            labels = batch['label'].to(self.device)
+            
+            # Forward pass
+            with autocast(enabled=self.args.amp):
+                outputs = self.model(images)
+                
+                if self.args.deep_supervision:
+                    losses = self.criterion(outputs, labels)
+                else:
+                    losses = self.criterion(outputs['seg'], labels)
+                
+                loss = losses['total']
+            
+            # Update metrics
+            pred = torch.argmax(outputs['seg'], dim=1)
+            self.val_metrics.update(pred, labels)
+            
+            loss_meter.update(loss.item(), images.size(0))
+            
+            # Save some predictions for visualization
+            if batch_idx == 0:
+                save_predictions_batch(
+                    images[:4].cpu(),
+                    pred[:4].cpu(),
+                    labels[:4].cpu(),
+                    str(self.output_dir / 'predictions'),
+                    epoch
+                )
+        
+        # Compute metrics
+        metrics = self.val_metrics.compute()
+        metrics['loss'] = loss_meter.avg
+        
+        return metrics
+    
+    def train(self):
+        """Full training loop."""
+        print("\n" + "="*60)
+        print("Starting training...")
+        print("="*60)
+        
+        for epoch in range(self.start_epoch, self.args.epochs):
+            start_time = time.time()
+            
+            # Train
+            train_metrics = self.train_epoch(epoch)
+            
+            # Validate
+            val_metrics = self.validate(epoch)
+            
+            # Update scheduler
+            self.scheduler.step()
+            
+            # Log metrics
+            epoch_time = time.time() - start_time
+            train_dice = train_metrics.get('mean_dice', 0)
+            val_dice = val_metrics.get('mean_dice', 0)
+            
+            print(f"\nEpoch {epoch+1}/{self.args.epochs} ({epoch_time:.1f}s)")
+            print(f"  Train - Loss: {train_metrics['loss']:.4f}, Dice: {train_dice:.4f}")
+            print(f"  Val   - Loss: {val_metrics['loss']:.4f}, Dice: {val_dice:.4f}")
+            
+            # TensorBoard logging
+            self.writer.add_scalar('Loss/train', train_metrics['loss'], epoch)
+            self.writer.add_scalar('Loss/val', val_metrics['loss'], epoch)
+            self.writer.add_scalar('Dice/train', train_dice, epoch)
+            self.writer.add_scalar('Dice/val', val_dice, epoch)
+            self.writer.add_scalar('LR', self.optimizer.param_groups[0]['lr'], epoch)
+            
+            # Update history
+            self.history['train_loss'].append(train_metrics['loss'])
+            self.history['val_loss'].append(val_metrics['loss'])
+            self.history['train_dice'].append(train_dice)
+            self.history['val_dice'].append(val_dice)
+            
+            # Check for best model
+            is_best = val_dice > self.best_dice
+            if is_best:
+                self.best_dice = val_dice
+                self.patience_counter = 0
+                print(f"  New best model! Dice: {val_dice:.4f}")
+            else:
+                self.patience_counter += 1
+            
+            # Save checkpoint
+            self._save_checkpoint(epoch, is_best)
+            
+            # Early stopping
+            if self.patience_counter >= self.args.patience:
+                print(f"\nEarly stopping triggered after {epoch+1} epochs")
+                break
+        
+        # Save final training curves
+        plot_training_curves(
+            self.history['train_loss'],
+            self.history['val_loss'],
+            self.history['train_dice'],
+            self.history['val_dice'],
+            save_path=str(self.output_dir / 'training_curves.png'),
+            show=False
+        )
+        
+        print("\n" + "="*60)
+        print(f"Training complete!")
+        print(f"Best validation Dice: {self.best_dice:.4f}")
+        print(f"Results saved to: {self.output_dir}")
+        print("="*60)
+        
+        self.writer.close()
+
+
+def main():
+    args = get_args()
+    
+    print("\n" + "="*60)
+    print("AFNet-v3: Asymmetric Parallelism for Medical Image Segmentation")
+    print("="*60)
+    
+    # Print device info
+    if torch.cuda.is_available():
+        print(f"\nUsing GPU: {torch.cuda.get_device_name(0)}")
+        print(f"GPU Memory: {torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
+    else:
+        print("\nUsing CPU (training will be slow)")
+    
+    # Create trainer and start training
+    trainer = Trainer(args)
+    trainer.train()
+
+
+if __name__ == '__main__':
+    main()
