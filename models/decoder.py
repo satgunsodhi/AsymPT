@@ -31,7 +31,7 @@ class ConvBlock(nn.Module):
     ):
         super().__init__()
         
-        layers = [
+        layers: list[nn.Module] = [
             nn.Conv2d(in_channels, out_channels, kernel_size, padding=padding, bias=not use_bn)
         ]
         
@@ -179,10 +179,12 @@ class DecoderBlock(nn.Module):
         
         # Attention gate for skip connection
         if use_attention and skip_channels > 0:
-            self.attention = AttentionGate(
+            self.attention: Optional[AttentionGate] = AttentionGate(
                 gate_channels=in_channels,
                 skip_channels=skip_channels
             )
+        else:
+            self.attention = None
         
         # Feature fusion
         fusion_in = in_channels + skip_channels if skip_channels > 0 else in_channels
@@ -208,10 +210,12 @@ class DecoderBlock(nn.Module):
         
         # Fuse with skip connection if available
         if skip is not None:
-            if self.use_attention:
+            # Apply attention if enabled
+            if self.use_attention and self.attention is not None:
                 skip = self.attention(x, skip)
             
             # Ensure spatial dimensions match
+            assert skip is not None
             if x.shape[2:] != skip.shape[2:]:
                 x = F.interpolate(x, size=skip.shape[2:], mode='bilinear', align_corners=True)
             
@@ -253,7 +257,7 @@ class AFNetDecoder(nn.Module):
         self.use_gcv = gcv_dim is not None
         
         # GCV injection at bottleneck
-        if self.use_gcv:
+        if self.use_gcv and gcv_dim is not None:
             self.gcv_proj = nn.Sequential(
                 nn.Linear(gcv_dim, bottleneck_channels),
                 nn.LayerNorm(bottleneck_channels),

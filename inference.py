@@ -108,7 +108,7 @@ class Inferencer:
             c, h, w = image.shape
             zoom_h = self.args.img_size / h
             zoom_w = self.args.img_size / w
-            image = zoom(image, (1, zoom_h, zoom_w), order=1)
+            image = zoom(image, (1, zoom_h, zoom_w), order=1)  # type: ignore
         
         # Normalize
         image = image.astype(np.float32)
@@ -123,16 +123,16 @@ class Inferencer:
         
         return tensor
     
-    def load_image(self, path: str) -> np.ndarray:
+    def load_image(self, path: str) -> Optional[np.ndarray]:
         """Load image from various formats."""
-        path = Path(path)
+        path_obj = Path(path)
 
-        if path.suffix in ['.nii', '.nii.gz']:
+        if path_obj.suffix in ['.nii', '.nii.gz']:
             # NIfTI format (medical images)
             try:
                 import nibabel as nib
-                nifti = nib.load(str(path))
-                image = nifti.get_fdata()
+                nifti = nib.load(str(path_obj))  # type: ignore
+                image = nifti.get_fdata()  # type: ignore
                 
                 # Take middle slice if 3D
                 if image.ndim == 3:
@@ -144,22 +144,22 @@ class Inferencer:
                 print("Warning: nibabel not installed. Cannot load NIfTI files.")
                 return None
         
-        elif path.suffix in ['.png', '.jpg', '.jpeg', '.bmp']:
+        elif path_obj.suffix in ['.png', '.jpg', '.jpeg', '.bmp']:
             # Standard image formats
-            image = np.array(Image.open(path))
+            image = np.array(Image.open(path_obj))
             return image
         
-        elif path.suffix == '.npy':
+        elif path_obj.suffix == '.npy':
             # NumPy array
-            return np.load(str(path))
+            return np.load(str(path_obj))
         
-        elif path.suffix == '.npz':
+        elif path_obj.suffix == '.npz':
             # NumPy archive (with 'image' key)
-            data = np.load(str(path))
+            data = np.load(str(path_obj))
             return data['image']
         
         else:
-            print(f"Unsupported file format: {path.suffix}")
+            print(f"Unsupported file format: {path_obj.suffix}")
             return None
     
     @torch.no_grad()

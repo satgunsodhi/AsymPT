@@ -11,8 +11,10 @@ Tools for visualizing:
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
 from matplotlib.colors import ListedColormap
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 import os
 
 
@@ -43,7 +45,7 @@ def visualize_segmentation(
     class_names: Optional[List[str]] = None,
     save_path: Optional[str] = None,
     show: bool = True
-) -> Optional[plt.Figure]:
+) -> Optional[Figure]:
     """
     Visualize segmentation prediction.
     
@@ -59,48 +61,61 @@ def visualize_segmentation(
         matplotlib Figure if show=False
     """
     # Convert to numpy
+    image_np: np.ndarray
+    pred_np: np.ndarray
+    target_np: Optional[np.ndarray] = None
+    
     if isinstance(image, torch.Tensor):
-        image = image.cpu().numpy()
+        image_np = image.cpu().numpy()
+    else:
+        image_np = image
+    
     if isinstance(pred, torch.Tensor):
         if pred.dim() == 3:
             pred = torch.argmax(pred, dim=0)
-        pred = pred.cpu().numpy()
-    if target is not None and isinstance(target, torch.Tensor):
-        target = target.cpu().numpy()
+        pred_np = pred.cpu().numpy()
+    else:
+        pred_np = pred
+    
+    if target is not None:
+        if isinstance(target, torch.Tensor):
+            target_np = target.cpu().numpy()
+        else:
+            target_np = target
     
     # Handle channel dimension
-    if image.ndim == 3:
-        if image.shape[0] in [1, 3]:
-            image = image[0] if image.shape[0] == 1 else np.transpose(image, (1, 2, 0))
+    if image_np.ndim == 3:
+        if image_np.shape[0] in [1, 3]:
+            image_np = image_np[0] if image_np.shape[0] == 1 else np.transpose(image_np, (1, 2, 0))
     
     # Normalize image for display
-    image = (image - image.min()) / (image.max() - image.min() + 1e-8)
+    image_np = (image_np - image_np.min()) / (image_np.max() - image_np.min() + 1e-8)
     
     # Create figure
-    num_cols = 3 if target is not None else 2
+    num_cols = 3 if target_np is not None else 2
     fig, axes = plt.subplots(1, num_cols, figsize=(5 * num_cols, 5))
     
-    cmap = get_colormap(int(pred.max()) + 1)
+    cmap = get_colormap(int(pred_np.max()) + 1)
     
     # Plot image
-    axes[0].imshow(image, cmap='gray' if image.ndim == 2 else None)
+    axes[0].imshow(image_np, cmap='gray' if image_np.ndim == 2 else None)
     axes[0].set_title('Input Image')
     axes[0].axis('off')
     
     # Plot prediction
-    axes[1].imshow(pred, cmap=cmap, vmin=0, vmax=len(SYNAPSE_COLORS) - 1)
+    axes[1].imshow(pred_np, cmap=cmap, vmin=0, vmax=len(SYNAPSE_COLORS) - 1)
     axes[1].set_title('Prediction')
     axes[1].axis('off')
     
     # Plot ground truth
-    if target is not None:
-        axes[2].imshow(target, cmap=cmap, vmin=0, vmax=len(SYNAPSE_COLORS) - 1)
+    if target_np is not None:
+        axes[2].imshow(target_np, cmap=cmap, vmin=0, vmax=len(SYNAPSE_COLORS) - 1)
         axes[2].set_title('Ground Truth')
         axes[2].axis('off')
     
     # Add legend
     if class_names is not None:
-        handles = [plt.Rectangle((0, 0), 1, 1, fc=np.array(SYNAPSE_COLORS[i])/255) 
+        handles = [Rectangle((0, 0), 1, 1, fc=np.array(SYNAPSE_COLORS[i])/255) 
                    for i in range(len(class_names))]
         fig.legend(handles, class_names, loc='lower center', ncol=min(5, len(class_names)))
     
@@ -123,7 +138,7 @@ def visualize_attention_maps(
     fused_feat: torch.Tensor,
     save_path: Optional[str] = None,
     show: bool = True
-) -> Optional[plt.Figure]:
+) -> Optional[Figure]:
     """
     Visualize attention/feature maps from hybrid block.
     
@@ -145,11 +160,14 @@ def visualize_attention_maps(
         return (feat - feat.min()) / (feat.max() - feat.min() + 1e-8)
     
     # Prepare image
+    image_np: np.ndarray
     if isinstance(image, torch.Tensor):
-        image = image.cpu().numpy()
-    if image.ndim == 3:
-        image = image[0] if image.shape[0] == 1 else np.mean(image, axis=0)
-    image = (image - image.min()) / (image.max() - image.min() + 1e-8)
+        image_np = image.cpu().numpy()
+    else:
+        image_np = image
+    if image_np.ndim == 3:
+        image_np = image_np[0] if image_np.shape[0] == 1 else np.mean(image_np, axis=0)
+    image_np = (image_np - image_np.min()) / (image_np.max() - image_np.min() + 1e-8)
     
     cnn_map = reduce_features(cnn_feat)
     trans_map = reduce_features(trans_feat)
@@ -158,7 +176,7 @@ def visualize_attention_maps(
     # Create figure
     fig, axes = plt.subplots(1, 4, figsize=(16, 4))
     
-    axes[0].imshow(image, cmap='gray')
+    axes[0].imshow(image_np, cmap='gray')
     axes[0].set_title('Input Image')
     axes[0].axis('off')
     
@@ -193,7 +211,7 @@ def plot_training_curves(
     val_dice: List[float],
     save_path: Optional[str] = None,
     show: bool = True
-) -> Optional[plt.Figure]:
+) -> Optional[Figure]:
     """
     Plot training curves.
     

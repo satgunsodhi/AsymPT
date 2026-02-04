@@ -76,7 +76,6 @@ class DualSwinBlock(nn.Module):
                     shift_size=shift_size,
                     mlp_ratio=mlp_ratio,
                     qkv_bias=True,
-                    drop=0.0,
                     attn_drop=0.0,
                     drop_path=dpr[i],
                 )

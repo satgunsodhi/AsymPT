@@ -83,7 +83,7 @@ class AsymPT(nn.Module):
         encoder_channels: Optional[Dict[str, int]] = None,
         hybrid_out_channels: int = 128,
         bottleneck_channels: int = 256,
-        decoder_channels: List[int] = None,
+        decoder_channels: Optional[List[int]] = None,
         use_deep_supervision: bool = True,
         dropout_rate: float = 0.1
     ):
@@ -292,13 +292,13 @@ def count_parameters(model: nn.Module) -> Dict[str, int]:
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     param_counts['total'] = total
     param_counts['trainable'] = trainable
-    if hasattr(model, 'encoder'):
+    if hasattr(model, 'encoder') and isinstance(model.encoder, nn.Module):
         param_counts['encoder'] = sum(p.numel() for p in model.encoder.parameters())
-    if hasattr(model, 'hybrid_block'):
+    if hasattr(model, 'hybrid_block') and isinstance(model.hybrid_block, nn.Module):
         param_counts['hybrid_block'] = sum(p.numel() for p in model.hybrid_block.parameters())
-    if hasattr(model, 'swin_bottleneck'):
+    if hasattr(model, 'swin_bottleneck') and isinstance(model.swin_bottleneck, nn.Module):
         param_counts['swin_bottleneck'] = sum(p.numel() for p in model.swin_bottleneck.parameters())
-    if hasattr(model, 'decoder') and model.decoder is not None:
+    if hasattr(model, 'decoder') and model.decoder is not None and isinstance(model.decoder, nn.Module):
         param_counts['decoder'] = sum(p.numel() for p in model.decoder.parameters())
     return param_counts
 

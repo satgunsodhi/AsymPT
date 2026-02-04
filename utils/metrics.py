@@ -9,7 +9,7 @@ Metrics for medical image segmentation evaluation:
 
 import torch
 import numpy as np
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, cast
 from scipy.ndimage import distance_transform_edt
 import warnings
 
@@ -71,12 +71,14 @@ def compute_hausdorff_95(
         return np.inf
     
     # Compute surface distances
-    pred_surface = pred ^ distance_transform_edt(pred) <= 1
-    target_surface = target ^ distance_transform_edt(target) <= 1
+    pred_dt = cast(np.ndarray, distance_transform_edt(pred))
+    target_dt = cast(np.ndarray, distance_transform_edt(target))
+    pred_surface = pred ^ (pred_dt <= 1)
+    target_surface = target ^ (target_dt <= 1)
     
     # Distance transform from surfaces
-    pred_dist = distance_transform_edt(~pred)
-    target_dist = distance_transform_edt(~target)
+    pred_dist = cast(np.ndarray, distance_transform_edt(~pred))
+    target_dist = cast(np.ndarray, distance_transform_edt(~target))
     
     # Surface distances
     pred_to_target = target_dist[pred_surface]
@@ -144,18 +146,19 @@ class SegmentationMetrics:
             target: Ground truth labels [B, H, W]
         """
         # Convert to numpy
-        if pred.dim() == 4:
-            pred = torch.argmax(pred, dim=1)
+        pred_tensor = pred
+        if pred_tensor.dim() == 4:
+            pred_tensor = torch.argmax(pred_tensor, dim=1)
         
-        pred = pred.cpu().numpy()
-        target = target.cpu().numpy()
+        pred_np: np.ndarray = pred_tensor.cpu().numpy()
+        target_np: np.ndarray = target.cpu().numpy()
         
-        batch_size = pred.shape[0]
+        batch_size = pred_np.shape[0]
         
         for b in range(batch_size):
             for c in range(self.num_classes):
-                pred_c = (pred[b] == c)
-                target_c = (target[b] == c)
+                pred_c = (pred_np[b] == c)
+                target_c = (target_np[b] == c)
                 
                 # Compute Dice
                 dice = compute_dice_coefficient(pred_c, target_c)
@@ -249,13 +252,13 @@ def compute_confusion_matrix(
     Returns:
         Confusion matrix [num_classes, num_classes]
     """
-    pred = pred.cpu().numpy().flatten()
-    target = target.cpu().numpy().flatten()
+    pred_np: np.ndarray = pred.cpu().numpy().flatten()
+    target_np: np.ndarray = target.cpu().numpy().flatten()
     
     confusion = np.zeros((num_classes, num_classes), dtype=np.int64)
     
-    for p, t in zip(pred, target):
-        confusion[t, p] += 1
+    for p, t in zip(pred_np, target_np):
+        confusion[int(t), int(p)] += 1
     
     return confusion
 
