@@ -1,5 +1,5 @@
 """
-AFNet-v3: Visualization Utilities
+AsymPT: Visualization Utilities
 
 Tools for visualizing:
 - Attention maps from hybrid block

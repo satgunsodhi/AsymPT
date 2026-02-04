@@ -1,5 +1,5 @@
 """
-AFNet-v3: Test Model Architecture
+AsymPT: Test Model Architecture
 
 Quick test script to verify the model architecture works correctly.
 
@@ -15,17 +15,17 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
-def test_afnet_v3():
-    """Test AFNet-v3 architecture."""
-    from models import AFNetV3, count_parameters
+def test_asympt():
+    """Test AsymPT architecture."""
+    from models import AsymPT, count_parameters
     
     print("="*60)
-    print("Testing AFNet-v3 Architecture")
+    print("Testing AsymPT Architecture")
     print("="*60)
     
     # Create model
     print("\n1. Creating model...")
-    model = AFNetV3(
+    model = AsymPT(
         num_classes=9,
         pretrained=False,  # Don't download weights for testing
         use_deep_supervision=True
@@ -160,11 +160,11 @@ def test_dual_swin():
 
 
 def test_decoder():
-    """Test AFNet Decoder."""
+    """Test AsymPT Decoder."""
     from models import AFNetDecoder
     
     print("\n" + "="*60)
-    print("Testing AFNet Decoder")
+    print("Testing AsymPT Decoder")
     print("="*60)
     
     decoder = AFNetDecoder(
@@ -270,12 +270,12 @@ if __name__ == '__main__':
         test_decoder()
         test_losses()
         test_metrics()
-        test_afnet_v3()
+        test_asympt()
         
         print("\n" + "="*60)
         print("ALL TESTS PASSED SUCCESSFULLY! ✓")
         print("="*60)
-        print("\nAFNet-v3 is ready for training.")
+        print("\nAsymPT is ready for training.")
         print("Run: python train.py --config configs/config.yaml")
         
     except Exception as e:

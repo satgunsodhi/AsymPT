@@ -1,10 +1,10 @@
-# AFNet-v3: Asymmetric Parallelism for Medical Image Segmentation
+# AsymPT (Asymmetric Parallel Transformer) — technical, compact
 
 A hybrid CNN-Transformer architecture implementing **Asymmetric Parallelism** for medical image segmentation tasks.
 
 ## Architecture Overview
 
-AFNet-v3 strategically places hybrid components where most beneficial:
+AsymPT strategically places hybrid components where most beneficial:
 
 | Resolution | Component | Type | Rationale |
 |------------|-----------|------|-----------|
@@ -28,7 +28,7 @@ AFNet-v3 strategically places hybrid components where most beneficial:
 | U-Net | 76.85% | 39.70 | 31M | 58B | 6GB |
 | TransUNet | 77.48% | 31.69 | 105M | 106B | 12GB |
 | Swin-UNet | 79.13% | 21.55 | 27M | 5.9B | 4GB |
-| **AFNet-v3** | **80-82%** | **18-23** | **35-40M** | **28B** | **~8GB** |
+| **AsymPT** | **80-82%** | **18-23** | **35-40M** | **28B** | **~8GB** |
 
 ## Installation
 
@@ -39,12 +39,12 @@ pip install -r requirements.txt
 ## Project Structure
 
 ```
-AFNet-v3/
+AsymPT/
 ├── configs/
 │   └── config.yaml          # Training configuration
 ├── models/
 │   ├── __init__.py
-│   ├── afnet_v3.py          # Main model architecture
+│   ├── asympt.py          # Main model architecture
 │   ├── parallel_hybrid_block.py  # Core hybrid component
 │   ├── dual_swin_block.py   # Transformer bottleneck
 │   ├── decoder.py           # U-Net style decoder

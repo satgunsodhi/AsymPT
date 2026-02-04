@@ -1,5 +1,5 @@
 """
-AFNet-v3: EfficientNet-B3 Encoder with Feature Pyramid
+AsymPT: EfficientNet-B3 Encoder with Feature Pyramid
 
 Extracts multi-scale features from input images using EfficientNet-B3.
 Outputs feature pyramid at multiple resolutions for the hybrid processing stages.
@@ -20,7 +20,7 @@ from collections import OrderedDict
 
 class EfficientNetEncoder(nn.Module):
     """
-    EfficientNet-B3 based encoder for AFNet-v3.
+    EfficientNet-B3 based encoder for AsymPT.
     
     Architecture stages:
     - Stage 0-1: 224→56, Pure CNN (high resolution)

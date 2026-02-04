@@ -1,5 +1,5 @@
 """
-AFNet-v3 Utils Package
+AsymPT Utils Package
 """
 
 from .losses import DiceLoss, FocalLoss, CombinedLoss, DeepSupervisionLoss

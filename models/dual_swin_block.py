@@ -1,5 +1,5 @@
 """
-AFNet-v3: Dual Swin Transformer Block
+AsymPT: Dual Swin Transformer Block
 
 Implements the pure Transformer bottleneck at 14×14 resolution
 for maximum global reasoning capability.

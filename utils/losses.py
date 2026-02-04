@@ -1,5 +1,5 @@
 """
-AFNet-v3: Loss Functions
+AsymPT: Loss Functions
 
 Combined loss functions for medical image segmentation:
 - Dice Loss: Handles class imbalance

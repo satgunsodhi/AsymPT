@@ -1,7 +1,7 @@
 """
-AFNet-v3: Evaluation Script
+AsymPT: Evaluation Script
 
-Comprehensive evaluation of trained AFNet-v3 models.
+Comprehensive evaluation of trained AsymPT models.
 
 Features:
 - Per-class and mean Dice scores
@@ -27,7 +27,7 @@ import pandas as pd
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from models import AFNetV3
+from models import AsymPT
 from datasets import SynapseDataset
 from utils import (
     SegmentationMetrics,
@@ -38,7 +38,7 @@ from utils import (
 
 def get_args():
     """Parse command line arguments."""
-    parser = argparse.ArgumentParser(description='Evaluate AFNet-v3')
+    parser = argparse.ArgumentParser(description='Evaluate AsymPT')
     
     parser.add_argument('--checkpoint', type=str, required=True,
                         help='Path to model checkpoint')
@@ -106,7 +106,7 @@ class Evaluator:
             num_classes = self.args.num_classes
         
         # Initialize model
-        self.model = AFNetV3(
+        self.model = AsymPT(
             num_classes=num_classes,
             pretrained=False,
             use_deep_supervision=False
@@ -237,7 +237,7 @@ class Evaluator:
         
         # Save overall metrics
         with open(self.output_dir / 'overall_metrics.txt', 'w') as f:
-            f.write("AFNet-v3 Evaluation Results\n")
+            f.write("AsymPT Evaluation Results\n")
             f.write("="*50 + "\n\n")
             
             f.write(f"Dataset: {self.args.data_dir}\n")
@@ -297,7 +297,7 @@ def main():
     args = get_args()
     
     print("\n" + "="*60)
-    print("AFNet-v3 Evaluation")
+    print("AsymPT Evaluation")
     print("="*60)
     
     # Create evaluator

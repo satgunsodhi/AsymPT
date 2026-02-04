@@ -1,5 +1,5 @@
 """
-AFNet-v3: Synapse Multi-Organ Dataset
+AsymPT: Synapse Multi-Organ Dataset
 
 Dataset loader for the Synapse Multi-Organ Segmentation dataset.
 Supports 2D slice extraction from 3D CT volumes with proper preprocessing.

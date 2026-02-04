@@ -1,4 +1,4 @@
-# AFNet-v3 Configuration
+# AsymPT Configuration
 # Training configuration for Synapse Multi-Organ Segmentation
 
 # ===================
@@ -14,7 +14,7 @@ img_size: 224
 pretrained: true
 encoder_lr_scale: 0.1
 
-# Model architecture (AFNet-v3 defaults)
+# Model architecture (AsymPT defaults)
 hybrid_out_channels: 128
 bottleneck_channels: 256
 decoder_channels: [256, 128, 64, 32]

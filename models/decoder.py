@@ -1,5 +1,5 @@
 """
-AFNet-v3: U-Net Style Decoder with Adaptive Skip Connections
+AsymPT: U-Net Style Decoder with Adaptive Skip Connections
 
 Multi-resolution decoder with skip connections from encoder and hybrid blocks.
 Implements attention gates for adaptive skip connection fusion.
@@ -222,7 +222,7 @@ class DecoderBlock(nn.Module):
 
 class AFNetDecoder(nn.Module):
     """
-    AFNet-v3 Multi-Resolution Decoder.
+    AsymPT Multi-Resolution Decoder.
     
     Decoder architecture:
     - Level 0: 14×14 → 28×28 (bottleneck → mid-resolution)
@@ -385,7 +385,7 @@ class AFNetDecoder(nn.Module):
 
 if __name__ == "__main__":
     # Test the decoder
-    print("Testing AFNetDecoder...")
+    print("Testing AsymPT Decoder...")
     
     encoder_channels = {'f1': 64, 'f2': 128, 'f3': 256, 'f4': 384}
     

@@ -1,7 +1,7 @@
 """
-AFNet-v3: Inference Script
+AsymPT: Inference Script
 
-Run inference on new images with a trained AFNet-v3 model.
+Run inference on new images with a trained AsymPT model.
 
 Usage:
     python inference.py --checkpoint outputs/best_model.pth --image /path/to/image.nii.gz
@@ -23,13 +23,13 @@ import matplotlib.pyplot as plt
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from models import AFNetV3
+from models import AsymPT
 from utils import visualize_segmentation
 
 
 def get_args():
     """Parse command line arguments."""
-    parser = argparse.ArgumentParser(description='AFNet-v3 Inference')
+    parser = argparse.ArgumentParser(description='AsymPT Inference')
     
     parser.add_argument('--checkpoint', type=str, required=True,
                         help='Path to model checkpoint')
@@ -53,7 +53,7 @@ def get_args():
 
 class Inferencer:
     """
-    AFNet-v3 Inference class for running predictions on new images.
+    AsymPT Inference class for running predictions on new images.
     """
     
     CLASS_NAMES = [
@@ -79,7 +79,7 @@ class Inferencer:
         checkpoint = torch.load(self.args.checkpoint, map_location=self.device)
         
         # Initialize model
-        self.model = AFNetV3(
+        self.model = AsymPT(
             num_classes=self.args.num_classes,
             pretrained=False,
             use_deep_supervision=False
@@ -126,7 +126,7 @@ class Inferencer:
     def load_image(self, path: str) -> np.ndarray:
         """Load image from various formats."""
         path = Path(path)
-        
+
         if path.suffix in ['.nii', '.nii.gz']:
             # NIfTI format (medical images)
             try:
@@ -248,7 +248,7 @@ def main():
     args = get_args()
     
     print("\n" + "="*60)
-    print("AFNet-v3 Inference")
+    print("AsymPT Inference")
     print("="*60)
     
     inferencer = Inferencer(args)

@@ -1,5 +1,5 @@
 """
-AFNet-v3: Evaluation Metrics
+AsymPT: Evaluation Metrics
 
 Metrics for medical image segmentation evaluation:
 - Dice Similarity Coefficient (DSC)

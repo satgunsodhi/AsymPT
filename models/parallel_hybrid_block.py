@@ -1,7 +1,7 @@
 """
-AFNet-v3: Parallel Hybrid Block
+AsymPT: Parallel Hybrid Block
 
-Core innovation of AFNet-v3 - implements parallel CNN and Transformer branches
+Core innovation of AsymPT - implements parallel CNN and Transformer branches
 with gated fusion at the optimal 28×28 resolution.
 
 The gated fusion mechanism learns channel-wise attention weights:
@@ -222,7 +222,7 @@ class GatedFusion(nn.Module):
 
 class ParallelHybridBlock(nn.Module):
     """
-    Parallel Hybrid Block - Core innovation of AFNet-v3
+    Parallel Hybrid Block - Core innovation of AsymPT
     
     Combines CNN (local details) and Transformer (global context) branches
     with gated fusion at the optimal 28×28 resolution.

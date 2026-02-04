@@ -1,5 +1,5 @@
 """
-AFNet-v3 Datasets Package
+AsymPT Datasets Package
 """
 
 from .synapse import SynapseDataset, SynapseDataModule

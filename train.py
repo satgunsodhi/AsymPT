@@ -1,7 +1,7 @@
 """
-AFNet-v3: Training Script
+AsymPT: Training Script
 
-Complete training pipeline for AFNet-v3 on Synapse Multi-Organ dataset.
+Complete training pipeline for AsymPT on Synapse Multi-Organ dataset.
 
 Usage:
     python train.py --config configs/config.yaml
@@ -28,7 +28,7 @@ from tqdm import tqdm
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from models import AFNetV3, count_parameters
+from models import AsymPT, count_parameters
 from datasets import SynapseDataModule
 from utils import (
     CombinedLoss, 
@@ -52,7 +52,7 @@ def set_seed(seed: int = 42):
 
 def get_args():
     """Parse command line arguments."""
-    parser = argparse.ArgumentParser(description='Train AFNet-v3')
+    parser = argparse.ArgumentParser(description='Train AsymPT')
     
     # Data arguments
     parser.add_argument('--data_dir', type=str, default='./data/synapse',
@@ -125,7 +125,7 @@ def get_args():
 
 class Trainer:
     """
-    AFNet-v3 Trainer class.
+    AsymPT Trainer class.
     
     Handles:
     - Model training with mixed precision
@@ -186,9 +186,9 @@ class Trainer:
     
     def _init_model(self):
         """Initialize model."""
-        print("\nInitializing AFNet-v3...")
+        print("\nInitializing AsymPT...")
         
-        self.model = AFNetV3(
+        self.model = AsymPT(
             num_classes=self.args.num_classes,
             pretrained=self.args.pretrained,
             use_deep_supervision=self.args.deep_supervision
@@ -502,7 +502,7 @@ def main():
     args = get_args()
     
     print("\n" + "="*60)
-    print("AFNet-v3: Asymmetric Parallelism for Medical Image Segmentation")
+    print("AsymPT: Asymmetric Parallel Transformer for Medical Image Segmentation")
     print("="*60)
     
     # Print device info
