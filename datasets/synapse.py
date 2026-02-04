@@ -161,8 +161,8 @@ class SynapseDataset(Dataset):
             image, label = self._augment(image, label)
         
         # Convert to tensor
-        image = torch.from_numpy(image.copy())
-        label = torch.from_numpy(label.copy())
+        image = torch.from_numpy(image.copy()).float()
+        label = torch.from_numpy(label.copy()).long()
         
         # Expand to 3 channels if needed (for pretrained encoder)
         if image.shape[0] == 1:
@@ -187,7 +187,7 @@ class SynapseDataset(Dataset):
         zoom_w = self.img_size / w
         
         # Resize image (bilinear interpolation)
-        resized_image = zoom(image, (1, zoom_h, zoom_w), order=1)
+        resized_image = zoom(image, (1, zoom_h, zoom_w), order=1).astype(np.float32)
         
         # Resize label (nearest neighbor to preserve classes)
         resized_label = zoom(label, (zoom_h, zoom_w), order=0)
@@ -203,7 +203,7 @@ class SynapseDataset(Dataset):
         mean = np.mean(image)
         std = np.std(image) + 1e-8
         
-        return (image - mean) / std
+        return ((image - mean) / std).astype(np.float32)
     
     def _augment(
         self, 

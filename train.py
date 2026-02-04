@@ -115,9 +115,13 @@ def get_args():
         with open(args.config, 'r') as f:
             config = yaml.safe_load(f)
         
-        # Override args with config
+        # Get default values from parser
+        defaults = {action.dest: action.default for action in parser._actions if action.dest != 'help'}
+        
+        # Override args with config only if arg is still at default value
+        # This allows command line args to take precedence over config file
         for key, value in config.items():
-            if hasattr(args, key):
+            if hasattr(args, key) and getattr(args, key) == defaults.get(key):
                 setattr(args, key, value)
     
     return args

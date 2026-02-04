@@ -142,21 +142,28 @@ class TransformerBranch(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         B, C, H, W = x.shape
         
-        # Reshape: [B, C, H, W] -> [B, H*W, C]
-        x = x.flatten(2).transpose(1, 2)
+        # Reshape: [B, C, H, W] -> [B, H, W, C] for Swin Transformer
+        x = x.permute(0, 2, 3, 1).contiguous()
         
-        # Pre-normalization
+        # Flatten for normalization: [B, H, W, C] -> [B, H*W, C]
+        x = x.view(B, H*W, C)
         x = self.pre_norm(x)
+        
+        # Reshape back for Swin blocks: [B, H*W, C] -> [B, H, W, C]
+        x = x.view(B, H, W, C)
         
         # Apply Swin Transformer blocks
         for block in self.swin_blocks:
             x = block(x)
         
+        # Flatten for projection: [B, H, W, C] -> [B, H*W, C]
+        x = x.view(B, H*W, C)
+        
         # Project and post-normalize
         x = self.proj(x)
         x = self.post_norm(x)
         
-        # Reshape back: [B, H*W, C] -> [B, C, H, W]
+        # Reshape back to CNN format: [B, H*W, C] -> [B, C, H, W]
         x = x.transpose(1, 2).view(B, self.out_channels, H, W)
         
         return x

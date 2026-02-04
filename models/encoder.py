@@ -5,9 +5,9 @@ Extracts multi-scale features from input images using EfficientNet-B3.
 Outputs feature pyramid at multiple resolutions for the hybrid processing stages.
 
 Feature Pyramid:
-- F1: 56×56×40 (high-resolution details)
-- F2: 28×28×112 (mid-level features) - PRIMARY HYBRID PATHWAY
-- F3: 14×14×192 (semantic features) - TRANSFORMER BOTTLENECK
+- F1: 56×56×32 (high-resolution details)
+- F2: 28×28×48 (mid-level features) - PRIMARY HYBRID PATHWAY
+- F3: 14×14×136 (semantic features) - TRANSFORMER BOTTLENECK
 - F4: 7×7×384 (global context only) - AUXILIARY
 """
 
@@ -56,7 +56,13 @@ class EfficientNetEncoder(nn.Module):
         
         # Get feature info for channel dimensions
         self.feature_info = self.backbone.feature_info
-        self.out_channels = [info['num_chs'] for info in self.feature_info]
+        # Map output indices to actual channel counts
+        # out_indices=(1,2,3,4) means we get feature_info at indices 1,2,3,4
+        # which correspond to our f1, f2, f3, f4
+        self.out_channels = {
+            i+1: self.feature_info[idx]['num_chs'] 
+            for i, idx in enumerate(out_indices)
+        }
         
         # Freeze early stages if specified
         if freeze_stages > 0:
@@ -81,9 +87,9 @@ class EfficientNetEncoder(nn.Module):
             
         Returns:
             Dictionary of features at each scale:
-            - 'f1': [B, 40, 56, 56] - High-res details
-            - 'f2': [B, 112, 28, 28] - Mid-level (hybrid pathway)
-            - 'f3': [B, 192, 14, 14] - Semantic (transformer bottleneck)
+            - 'f1': [B, 32, 56, 56] - High-res details
+            - 'f2': [B, 48, 28, 28] - Mid-level (hybrid pathway)
+            - 'f3': [B, 136, 14, 14] - Semantic (transformer bottleneck)
             - 'f4': [B, 384, 7, 7] - Global context (auxiliary)
         """
         features = self.backbone(x)
@@ -98,7 +104,7 @@ class EfficientNetEncoder(nn.Module):
     def get_output_channels(self) -> Dict[str, int]:
         """Get output channel dimensions for each feature level."""
         return {
-            f'f{i+1}': ch for i, ch in enumerate(self.out_channels)
+            f'f{idx}': ch for idx, ch in self.out_channels.items()
         }
 
 
