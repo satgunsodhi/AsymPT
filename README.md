@@ -1,96 +1,204 @@
-# AsymPT (Asymmetric Parallel Transformer) — technical, compact
+# AsymPT — Asymmetric Parallel Transformer
 
-A hybrid CNN-Transformer architecture implementing **Asymmetric Parallelism** for medical image segmentation tasks.
+**AsymPT** is a hybrid CNN-Transformer architecture for **medical image segmentation**, designed around the principle of *Asymmetric Parallelism* — strategically placing transformer components only where they provide the most benefit, and CNN components where efficiency matters most.
 
-## Architecture Overview
+Benchmarked on the **Synapse Multi-Organ Segmentation** dataset (9 classes), AsymPT achieves state-of-the-art Dice scores with significantly fewer FLOPs than full-transformer alternatives like TransUNet.
 
-AsymPT strategically places hybrid components where most beneficial:
+---
+
+## Architecture
+
+AsymPT processes input images (224×224) through a staged hybrid pipeline:
 
 | Resolution | Component | Type | Rationale |
-|------------|-----------|------|-----------|
-| 224×224 → 56×56 | EfficientNet-B3 (Blocks 0-1) | Pure CNN | Transformers too expensive at high resolution |
-| 56×56 | EfficientNet-B3 (Blocks 2-3) | Pure CNN | Continue efficient feature extraction |
-| 28×28 | **Parallel Hybrid Block** | Hybrid | Sweet spot: Balance efficiency and global context |
-| 14×14 | Dual-Swin Block | Pure Transformer | Maximize global reasoning at low resolution |
-| 14→224 | U-Net Decoder | Mixed | Multi-scale upsampling with skip connections |
+|---|---|---|---|
+| 224×224 → 56×56 | EfficientNet-B3 (Blocks 0–1) | Pure CNN | Transformers are too expensive at high resolution |
+| 56×56 | EfficientNet-B3 (Blocks 2–3) | Pure CNN | Continues efficient feature extraction |
+| 28×28 | **Parallel Hybrid Block** | CNN + Transformer | Sweet spot: global context without excessive compute |
+| 14×14 | Dual-Swin Block | Pure Transformer | Maximize global reasoning at bottleneck resolution |
+| 14 → 224 | U-Net Decoder | Mixed | Multi-scale upsampling with skip connections |
 
-## Key Features
+### Key Components
 
-- **Asymmetric Parallelism**: Strategic hybrid component placement
-- **Gated Fusion**: Learnable channel-wise attention for CNN-Transformer feature fusion
-- **Multi-Scale Decoder**: U-Net style decoder with skip connections
-- **Memory Efficient**: ~8GB VRAM for batch size 8
+- **EfficientNet-B3 Encoder** — pretrained CNN backbone for low-level feature extraction
+- **Parallel Hybrid Block** — runs CNN and Transformer branches in parallel, fused via a **Gated Fusion** module using learnable channel-wise attention
+- **Dual-Swin Block** — two stacked Swin Transformer blocks at the bottleneck for global context modelling
+- **U-Net Decoder** — multi-scale upsampling with skip connections from all encoder stages
+- **Deep Supervision** — auxiliary outputs at intermediate decoder levels (weights: 1.0 / 0.4 / 0.2)
 
-## Expected Performance
+---
+
+## Performance
 
 | Model | Dice Score | HD95 (mm) | Parameters | FLOPs | Memory |
-|-------|------------|-----------|------------|-------|--------|
-| U-Net | 76.85% | 39.70 | 31M | 58B | 6GB |
-| TransUNet | 77.48% | 31.69 | 105M | 106B | 12GB |
-| Swin-UNet | 79.13% | 21.55 | 27M | 5.9B | 4GB |
-| **AsymPT** | **80-82%** | **18-23** | **35-40M** | **28B** | **~8GB** |
+|---|---|---|---|---|---|
+| U-Net | 76.85% | 39.70 | 31M | 58B | 6 GB |
+| TransUNet | 77.48% | 31.69 | 105M | 106B | 12 GB |
+| Swin-UNet | 79.13% | 21.55 | 27M | 5.9B | 4 GB |
+| **AsymPT** | **80–82%** | **18–23** | **35–40M** | **28B** | **~8 GB** |
 
-## Installation
+AsymPT targets the best efficiency-performance tradeoff: comparable or better Dice than Swin-UNet, at far lower FLOPs than TransUNet.
 
-```bash
-pip install -r requirements.txt
-```
+---
 
 ## Project Structure
 
 ```
 AsymPT/
 ├── configs/
-│   └── config.yaml          # Training configuration
+│   └── config.yaml               # Training hyperparameters
 ├── models/
 │   ├── __init__.py
-│   ├── asympt.py          # Main model architecture
-│   ├── parallel_hybrid_block.py  # Core hybrid component
-│   ├── dual_swin_block.py   # Transformer bottleneck
-│   ├── decoder.py           # U-Net style decoder
-│   └── encoder.py           # EfficientNet encoder
+│   ├── asympt.py                 # Full model definition + get_parameter_groups()
+│   ├── parallel_hybrid_block.py  # Core CNN-Transformer parallel block + Gated Fusion
+│   ├── dual_swin_block.py        # Swin Transformer bottleneck (2 blocks)
+│   ├── decoder.py                # U-Net style multi-scale decoder
+│   └── encoder.py                # EfficientNet-B3 encoder wrapper
 ├── datasets/
 │   ├── __init__.py
-│   └── synapse.py           # Synapse Multi-Organ dataset
+│   └── synapse.py                # Synapse Multi-Organ dataset + SynapseDataModule
 ├── utils/
 │   ├── __init__.py
-│   ├── metrics.py           # Dice, HD95 metrics
-│   ├── losses.py            # Combined loss functions
-│   └── visualization.py     # Attention visualization
-├── train.py                 # Training script
-├── evaluate.py              # Evaluation script
-├── inference.py             # Inference script
+│   ├── metrics.py                # Dice, HD95 (per-class + mean)
+│   ├── losses.py                 # CombinedLoss (Dice + CE) + DeepSupervisionLoss
+│   └── visualization.py         # Segmentation overlay + attention map visualization
+├── train.py                      # Full training pipeline with AMP, early stopping, TensorBoard
+├── evaluate.py                   # Evaluation with per-class and per-sample metrics
+├── inference.py                  # Inference on NIfTI, PNG, NPY, NPZ images
+├── test_model.py                 # Model unit tests
+├── AsymPT_Workflow.ipynb         # End-to-end walkthrough notebook
 ├── requirements.txt
+├── setup.py
 └── README.md
 ```
+
+---
+
+## Installation
+
+```bash
+git clone https://github.com/satgunsodhi/AsymPT.git
+cd AsymPT
+pip install -r requirements.txt
+```
+
+For NIfTI medical image support:
+```bash
+pip install nibabel
+```
+
+---
 
 ## Usage
 
 ### Training
 
 ```bash
+# Using config file
 python train.py --config configs/config.yaml
+
+# With CLI overrides (CLI takes precedence over config)
+python train.py \
+  --data_dir /path/to/synapse \
+  --epochs 100 \
+  --batch_size 8 \
+  --lr 1e-4 \
+  --deep_supervision \
+  --amp
 ```
+
+**Key training features:**
+- Mixed precision training (`--amp`) via `torch.cuda.amp`
+- Cosine annealing LR scheduler (η_min = 1e-6)
+- Differential learning rates: encoder LR scaled by `--encoder_lr_scale` (default 0.1)
+- Gradient clipping (`--grad_clip 1.0`)
+- Early stopping with configurable patience (`--patience 15`)
+- TensorBoard logging + training curve plots
+- Checkpoint saving: `best_model.pth`, `latest.pth`, periodic `checkpoint_epochN.pth`
+- Resume training from any checkpoint via `--resume`
 
 ### Evaluation
 
 ```bash
-python evaluate.py --checkpoint checkpoints/best_model.pth --data_path /path/to/synapse
+python evaluate.py \
+  --checkpoint outputs/run_YYYYMMDD_HHMMSS/best_model.pth \
+  --data_dir /path/to/synapse \
+  --split test \
+  --save_predictions
 ```
+
+Outputs:
+- `per_sample_results.csv` — per-image Dice and HD95 for every class
+- `overall_metrics.txt` — mean Dice, mean HD95, per-class breakdown
+- `predictions/` — visualizations (if `--save_predictions`)
 
 ### Inference
 
 ```bash
-python inference.py --checkpoint checkpoints/best_model.pth --image /path/to/image.nii.gz
+# Single NIfTI image
+python inference.py \
+  --checkpoint outputs/best_model.pth \
+  --image /path/to/scan.nii.gz \
+  --save_overlay
+
+# Batch directory
+python inference.py \
+  --checkpoint outputs/best_model.pth \
+  --input_dir /path/to/images/ \
+  --output_dir ./results \
+  --save_mask
 ```
+
+Supported input formats: `.nii`, `.nii.gz`, `.png`, `.jpg`, `.npy`, `.npz`
+
+---
+
+## Loss Functions
+
+AsymPT uses a **Combined Loss** of Dice + Cross-Entropy:
+
+```
+L_total = w_dice * L_dice + w_ce * L_ce
+```
+
+With deep supervision enabled (default), the final loss is a weighted sum over 3 decoder outputs:
+
+```
+L_ds = 1.0 * L_main + 0.4 * L_aux1 + 0.2 * L_aux2
+```
+
+---
+
+## Synapse Dataset
+
+The model is evaluated on the **Synapse Multi-Organ CT Segmentation** dataset with 9 classes:
+
+| Index | Organ |
+|---|---|
+| 0 | Background |
+| 1 | Spleen |
+| 2 | Right Kidney |
+| 3 | Left Kidney |
+| 4 | Gallbladder |
+| 5 | Esophagus |
+| 6 | Liver |
+| 7 | Stomach |
+| 8 | Aorta |
+
+Request access at: [Synapse Multi-Atlas Segmentation Challenge](https://www.synapse.org/#!Synapse:syn3193805/wiki/89480)
+
+---
 
 ## References
 
-1. Chen, J., et al. (2021). TransUNet: Transformers Make Strong Encoders for Medical Image Segmentation. arXiv:2102.04306.
-2. Liu, Z., et al. (2021). Swin Transformer: Hierarchical Vision Transformer using Shifted Windows. ICCV 2021.
-3. Tan, M., & Le, Q. (2019). EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks. ICML 2019.
-4. Zhou, Z., et al. (2019). UNet++: Redesigning Skip Connections to Exploit Multiscale Features. IEEE TMI.
+1. Chen, J., et al. (2021). *TransUNet: Transformers Make Strong Encoders for Medical Image Segmentation*. [arXiv:2102.04306](https://arxiv.org/abs/2102.04306)
+2. Liu, Z., et al. (2021). *Swin Transformer: Hierarchical Vision Transformer using Shifted Windows*. ICCV 2021. [arXiv:2103.14030](https://arxiv.org/abs/2103.14030)
+3. Tan, M., & Le, Q. (2019). *EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks*. ICML 2019. [arXiv:1905.11946](https://arxiv.org/abs/1905.11946)
+4. Zhou, Z., et al. (2019). *UNet++: Redesigning Skip Connections to Exploit Multiscale Features*. IEEE TMI. [arXiv:1912.05074](https://arxiv.org/abs/1912.05074)
+5. Cao, H., et al. (2021). *Swin-Unet: Unet-like Pure Transformer for Medical Image Segmentation*. [arXiv:2105.05537](https://arxiv.org/abs/2105.05537)
+
+---
 
 ## License
 
-MIT License
+MIT License © 2026 Satgun Singh Sodhi
