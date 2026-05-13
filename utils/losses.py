@@ -155,7 +155,8 @@ class CombinedLoss(nn.Module):
         dice_weight: float = 1.0,
         ce_weight: float = 1.0,
         focal_weight: float = 0.0,
-        class_weights: Optional[torch.Tensor] = None
+        class_weights: Optional[torch.Tensor] = None,
+        label_smoothing: float = 0.0
     ):
         super().__init__()
         
@@ -164,7 +165,9 @@ class CombinedLoss(nn.Module):
         self.focal_weight = focal_weight
         
         self.dice_loss = DiceLoss(num_classes, weight=class_weights)
-        self.ce_loss = nn.CrossEntropyLoss(weight=class_weights)
+        self.ce_loss = nn.CrossEntropyLoss(
+            weight=class_weights, label_smoothing=label_smoothing
+        )
         
         if focal_weight > 0:
             self.focal_loss = FocalLoss()

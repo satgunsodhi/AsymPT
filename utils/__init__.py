@@ -13,9 +13,18 @@ from .metrics import (
 from .visualization import (
     visualize_segmentation,
     visualize_attention_maps,
+    visualize_predictions_grid,
     plot_training_curves,
-    save_predictions_batch
+    save_predictions_batch,
+    compute_sample_dice
 )
+from .augmentation import (
+    elastic_deformation,
+    random_scale_crop,
+    cutout,
+    apply_augmentation_pipeline
+)
+from .ema import EMAModel
 
 __all__ = [
     # Losses
@@ -32,6 +41,16 @@ __all__ = [
     # Visualization
     'visualize_segmentation',
     'visualize_attention_maps',
+    'visualize_predictions_grid',
     'plot_training_curves',
-    'save_predictions_batch'
+    'save_predictions_batch',
+    'compute_sample_dice',
+    # Augmentation
+    'elastic_deformation',
+    'random_scale_crop',
+    'cutout',
+    'apply_augmentation_pipeline',
+    # EMA
+    'EMAModel',
 ]
+

@@ -296,6 +296,190 @@ def save_predictions_batch(
             plt.close(fig)
 
 
+def compute_sample_dice(pred_np: np.ndarray, target_np: np.ndarray, num_classes: int = 9) -> Tuple[float, Dict[str, float]]:
+    """
+    Compute per-class and mean Dice for a single sample.
+    
+    Args:
+        pred_np: Predicted labels [H, W]
+        target_np: Ground truth labels [H, W]
+        num_classes: Number of classes
+        
+    Returns:
+        (mean_dice, {class_idx: dice_score})
+    """
+    class_dice = {}
+    dice_vals = []
+    
+    for c in range(1, num_classes):  # Skip background
+        pred_c = (pred_np == c)
+        target_c = (target_np == c)
+        
+        if not np.any(pred_c) and not np.any(target_c):
+            continue  # Skip classes not present in either
+        
+        intersection = np.sum(pred_c & target_c)
+        cardinality = np.sum(pred_c) + np.sum(target_c)
+        
+        if cardinality == 0:
+            dice = 1.0
+        else:
+            dice = 2.0 * intersection / cardinality
+        
+        class_dice[c] = dice
+        dice_vals.append(dice)
+    
+    mean_dice = np.mean(dice_vals) if dice_vals else 0.0
+    return mean_dice, class_dice
+
+
+def visualize_predictions_grid(
+    images: torch.Tensor,
+    preds: torch.Tensor,
+    targets: torch.Tensor,
+    num_samples: int = 6,
+    class_names: Optional[List[str]] = None,
+    num_classes: int = 9,
+    save_path: Optional[str] = None,
+    show: bool = True
+) -> Optional[Figure]:
+    """
+    Visualize predictions in a grid with curated sample selection.
+    
+    Selects the most informative slices (those with the most organs present)
+    and shows per-slice Dice scores alongside input, GT, and prediction.
+    
+    Args:
+        images: Batch of images [B, C, H, W]
+        preds: Predicted labels [B, H, W] (integer class indices)
+        targets: Ground truth labels [B, H, W]
+        num_samples: Number of samples to display
+        class_names: Names for each class
+        num_classes: Total number of classes
+        save_path: Path to save figure
+        show: Whether to display figure
+        
+    Returns:
+        matplotlib Figure if show=False
+    """
+    if class_names is None:
+        class_names = ['BG', 'Spleen', 'R.Kid', 'L.Kid', 'Gallbl',
+                       'Esoph', 'Liver', 'Stomach', 'Aorta']
+    
+    # Convert to numpy
+    if isinstance(images, torch.Tensor):
+        images_np = images.cpu().numpy()
+    else:
+        images_np = images
+    if isinstance(preds, torch.Tensor):
+        preds_np = preds.cpu().numpy()
+    else:
+        preds_np = preds
+    if isinstance(targets, torch.Tensor):
+        targets_np = targets.cpu().numpy()
+    else:
+        targets_np = targets
+    
+    batch_size = images_np.shape[0]
+    
+    # Score each sample by number of unique foreground classes present
+    sample_scores = []
+    for i in range(batch_size):
+        gt_classes = set(np.unique(targets_np[i])) - {0}  # Exclude background
+        num_organs = len(gt_classes)
+        fg_pixels = np.sum(targets_np[i] > 0)
+        # Composite score: prioritize samples with many organs and substantial foreground
+        score = num_organs * 1000 + fg_pixels
+        sample_scores.append((score, i))
+    
+    # Sort by score (descending) and pick top samples
+    sample_scores.sort(key=lambda x: x[0], reverse=True)
+    selected = [idx for _, idx in sample_scores[:num_samples]]
+    
+    if len(selected) == 0:
+        print("No samples with foreground found!")
+        return None
+    
+    num_show = min(num_samples, len(selected))
+    
+    cmap = get_colormap(num_classes)
+    
+    fig, axes = plt.subplots(num_show, 4, figsize=(20, 4.5 * num_show))
+    if num_show == 1:
+        axes = axes[np.newaxis, :]
+    
+    for row, idx in enumerate(selected[:num_show]):
+        # Get image (first channel for grayscale)
+        img = images_np[idx]
+        if img.ndim == 3:
+            img = img[0] if img.shape[0] == 1 else np.mean(img, axis=0)
+        img = (img - img.min()) / (img.max() - img.min() + 1e-8)
+        
+        gt = targets_np[idx]
+        pred = preds_np[idx]
+        
+        # Compute per-slice Dice
+        mean_dice, per_class_dice = compute_sample_dice(pred, gt, num_classes)
+        
+        # Col 0: Input image
+        axes[row, 0].imshow(img, cmap='gray')
+        organs_present = [class_names[c] for c in sorted(set(np.unique(gt)) - {0})]
+        axes[row, 0].set_title(f'Input (organs: {", ".join(organs_present)})', fontsize=9)
+        axes[row, 0].axis('off')
+        
+        # Col 1: Ground truth
+        axes[row, 1].imshow(gt, cmap=cmap, vmin=0, vmax=num_classes - 1, interpolation='nearest')
+        axes[row, 1].set_title('Ground Truth', fontsize=10)
+        axes[row, 1].axis('off')
+        
+        # Col 2: Prediction
+        axes[row, 2].imshow(pred, cmap=cmap, vmin=0, vmax=num_classes - 1, interpolation='nearest')
+        dice_str = f'Prediction (mDice: {mean_dice:.3f})'
+        axes[row, 2].set_title(dice_str, fontsize=10, 
+                               color='green' if mean_dice > 0.8 else 'orange' if mean_dice > 0.6 else 'red')
+        axes[row, 2].axis('off')
+        
+        # Col 3: Error overlay — show where prediction differs from GT
+        axes[row, 3].imshow(img, cmap='gray', alpha=0.7)
+        # Create error mask: Green = correct foreground, Red = errors
+        error_map = np.zeros((*gt.shape, 4), dtype=np.float32)
+        correct_fg = (pred == gt) & (gt > 0)
+        wrong = (pred != gt)
+        false_positive = wrong & (pred > 0) & (gt == 0)
+        false_negative = wrong & (pred == 0) & (gt > 0)
+        misclass = wrong & (pred > 0) & (gt > 0)
+        
+        error_map[correct_fg] = [0, 1, 0, 0.4]      # Green: correct
+        error_map[false_positive] = [1, 1, 0, 0.6]   # Yellow: false positive
+        error_map[false_negative] = [1, 0, 0, 0.6]   # Red: false negative
+        error_map[misclass] = [1, 0.5, 0, 0.6]       # Orange: misclassified
+        
+        axes[row, 3].imshow(error_map)
+        axes[row, 3].set_title('Errors (🟢correct 🔴FN 🟡FP 🟠misclass)', fontsize=9)
+        axes[row, 3].axis('off')
+    
+    # Add legend for organ colors
+    from matplotlib.patches import Patch
+    legend_elements = [Patch(facecolor=np.array(SYNAPSE_COLORS[i])/255, 
+                            label=class_names[i]) 
+                       for i in range(1, num_classes)]
+    fig.legend(handles=legend_elements, loc='lower center', 
+              ncol=min(8, num_classes-1), fontsize=9,
+              bbox_to_anchor=(0.5, -0.02))
+    
+    plt.tight_layout()
+    plt.subplots_adjust(bottom=0.06)
+    
+    if save_path:
+        plt.savefig(save_path, dpi=150, bbox_inches='tight')
+    
+    if show:
+        plt.show()
+        return None
+    else:
+        return fig
+
+
 if __name__ == "__main__":
     # Test visualization
     print("Testing visualization utilities...")
@@ -349,5 +533,21 @@ if __name__ == "__main__":
     )
     print("Training curves: OK")
     plt.close(fig)
+    
+    # Test predictions grid
+    print("Testing predictions grid...")
+    batch_images = torch.randn(8, 3, 224, 224)
+    batch_preds = torch.randint(0, 9, (8, 224, 224))
+    batch_targets = torch.randint(0, 9, (8, 224, 224))
+    
+    fig = visualize_predictions_grid(
+        batch_images, batch_preds, batch_targets,
+        num_samples=3,
+        class_names=class_names,
+        show=False
+    )
+    print("Predictions grid: OK")
+    if fig:
+        plt.close(fig)
     
     print("\nAll visualization tests passed!")
