@@ -6,6 +6,12 @@ Benchmarked on the **Synapse Multi-Organ Segmentation** dataset (9 classes), Asy
 
 ---
 
+## Authors
+
+- **Satgun Singh Sodhi**
+
+---
+
 ## Architecture
 
 AsymPT processes input images (224×224) through a staged hybrid pipeline:
