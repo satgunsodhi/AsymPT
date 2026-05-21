@@ -65,14 +65,17 @@ AsymPT/
 │   └── synapse.py                # Synapse Multi-Organ dataset + SynapseDataModule
 ├── utils/
 │   ├── __init__.py
+│   ├── augmentation.py           # Advanced augmentations (elastic, scale/crop, cutout)
+│   ├── ema.py                    # Exponential Moving Average model wrapper
+│   ├── losses.py                 # CombinedLoss (Dice + CE with label smoothing) + DeepSupervision
 │   ├── metrics.py                # Dice, HD95 (per-class + mean)
-│   ├── losses.py                 # CombinedLoss (Dice + CE) + DeepSupervisionLoss
-│   └── visualization.py         # Segmentation overlay + attention map visualization
-├── train.py                      # Full training pipeline with AMP, early stopping, TensorBoard
+│   └── visualization.py          # Organ-colored overlays, error maps, per-slice metrics
+├── train.py                      # Full training pipeline with AMP, EMA, early stopping, TensorBoard
 ├── evaluate.py                   # Evaluation with per-class and per-sample metrics
 ├── inference.py                  # Inference on NIfTI, PNG, NPY, NPZ images
 ├── test_model.py                 # Model unit tests
-├── AsymPT_Workflow.ipynb         # End-to-end walkthrough notebook
+├── Asympt_Workflow.ipynb         # End-to-end walkthrough notebook
+├── Demo_Segmentation.ipynb       # Interactive demonstration notebook
 ├── requirements.txt
 ├── setup.py
 └── README.md
@@ -115,6 +118,8 @@ python train.py \
 
 **Key training features:**
 - Mixed precision training (`--amp`) via `torch.cuda.amp`
+- Exponential Moving Average (EMA) for improved model generalization
+- Advanced data augmentations (Elastic deformation, Cutout, Random scale/crop)
 - Cosine annealing LR scheduler (η_min = 1e-6)
 - Differential learning rates: encoder LR scaled by `--encoder_lr_scale` (default 0.1)
 - Gradient clipping (`--grad_clip 1.0`)
@@ -137,6 +142,10 @@ Outputs:
 - `per_sample_results.csv` — per-image Dice and HD95 for every class
 - `overall_metrics.txt` — mean Dice, mean HD95, per-class breakdown
 - `predictions/` — visualizations (if `--save_predictions`)
+
+### Demonstration
+
+An interactive demonstration of the model's capabilities is available in `Demo_Segmentation.ipynb`. This notebook provides a straightforward way to load a pre-trained model, run inference on sample data, and comprehensively visualize the multi-organ segmentation results along with overlay generation and per-slice metrics.
 
 ### Inference
 
@@ -161,10 +170,10 @@ Supported input formats: `.nii`, `.nii.gz`, `.png`, `.jpg`, `.npy`, `.npz`
 
 ## Loss Functions
 
-AsymPT uses a **Combined Loss** of Dice + Cross-Entropy:
+AsymPT uses a **Combined Loss** of Dice + Cross-Entropy, newly enhanced with **Label Smoothing** to prevent overconfidence:
 
 ```
-L_total = w_dice * L_dice + w_ce * L_ce
+L_total = w_dice * L_dice + w_ce * L_ce(smoothed_labels)
 ```
 
 With deep supervision enabled (default), the final loss is a weighted sum over 3 decoder outputs:
