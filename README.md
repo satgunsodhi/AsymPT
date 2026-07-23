@@ -4,6 +4,8 @@
 
 Benchmarked on the **Synapse Multi-Organ Segmentation** dataset (9 classes), AsymPT achieves state-of-the-art Dice scores with significantly fewer FLOPs than full-transformer alternatives like TransUNet.
 
+> **Latest stable run (2026-05-13):** Mean Dice **87.88%** on the Synapse validation set — trained for 219 epochs on a single NVIDIA Tesla T4 (~10.7 hours).
+
 ---
 
 ## Authors
@@ -36,14 +38,37 @@ AsymPT processes input images (224×224) through a staged hybrid pipeline:
 
 ## Performance
 
-| Model | Dice Score | HD95 (mm) | Parameters | FLOPs | Memory |
+### Comparison with SOTA
+
+| Model | Mean Dice | HD95 (mm) | Parameters | FLOPs | Memory |
 |---|---|---|---|---|---|
 | U-Net | 76.85% | 39.70 | 31M | 58B | 6 GB |
 | TransUNet | 77.48% | 31.69 | 105M | 106B | 12 GB |
 | Swin-UNet | 79.13% | 21.55 | 27M | 5.9B | 4 GB |
-| **AsymPT** | **80–82%** | **18–23** | **35–40M** | **28B** | **~8 GB** |
+| **AsymPT** | **87.88%** | — | **~35–40M** | **28B** | **~8 GB** |
 
 AsymPT targets the best efficiency-performance tradeoff: comparable or better Dice than Swin-UNet, at far lower FLOPs than TransUNet.
+
+### Latest Stable Run — Synapse Validation (2026-05-13)
+
+**Hardware:** NVIDIA Tesla T4 (single GPU, Kaggle)  
+**Training:** 219 epochs (early stopped, patience=50) · batch size 12 · ~10.7 hours  
+**Config:** lr=3e-4, warmup=10 epochs, cosine annealing, AMP, deep supervision, Focal-Dice loss
+
+| Organ | Dice Score |
+|---|---|
+| Background | 99.45% |
+| Spleen | 87.59% |
+| Right Kidney | 92.02% |
+| Left Kidney | 89.63% |
+| Gallbladder | 88.90% |
+| Esophagus | 88.07% |
+| Liver | 83.93% |
+| Stomach | 88.04% |
+| Aorta | 84.87% |
+| **Mean (excl. bg)** | **87.88%** |
+
+> Best checkpoint from epoch 169 — Val Dice: **0.8788**
 
 ---
 
