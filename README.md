@@ -53,7 +53,7 @@ AsymPT targets the best efficiency-performance tradeoff: comparable or better Di
 
 **Hardware:** NVIDIA Tesla T4 (single GPU, Kaggle)  
 **Training:** 219 epochs (early stopped, patience=50) · batch size 12 · ~10.7 hours  
-**Config:** lr=3e-4, warmup=10 epochs, cosine annealing, AMP, deep supervision, Focal-Dice loss
+**Config:** lr=3e-4, warmup=10 epochs, cosine annealing, AMP, deep supervision, Dice-CE loss (dice_weight=1.5, ce_weight=1.0)
 
 | Organ | Dice Score |
 |---|---|
@@ -68,7 +68,7 @@ AsymPT targets the best efficiency-performance tradeoff: comparable or better Di
 | Aorta | 84.87% |
 | **Mean (excl. bg)** | **87.88%** |
 
-> Best checkpoint from epoch 169 — Val Dice: **0.8788**
+> Best checkpoint from epoch 169 — Val Dice: **0.8788** · Final train Dice: **~96.45%** (train–val gap ~8.5%)
 
 ---
 
@@ -94,12 +94,12 @@ AsymPT/
 │   ├── ema.py                    # Exponential Moving Average model wrapper
 │   ├── losses.py                 # CombinedLoss (Dice + CE with label smoothing) + DeepSupervision
 │   ├── metrics.py                # Dice, HD95 (per-class + mean)
-│   └── visualization.py          # Organ-colored overlays, error maps, per-slice metrics
+│   └── visualization.py          # Organ-colored overlays, error maps, per-slice metrics, predictions grid
 ├── train.py                      # Full training pipeline with AMP, EMA, early stopping, TensorBoard
 ├── evaluate.py                   # Evaluation with per-class and per-sample metrics
 ├── inference.py                  # Inference on NIfTI, PNG, NPY, NPZ images
 ├── test_model.py                 # Model unit tests
-├── Asympt_Workflow.ipynb         # End-to-end walkthrough notebook
+├── Asympt_Workflow.ipynb         # End-to-end training & evaluation notebook (latest stable run)
 ├── Demo_Segmentation.ipynb       # Interactive demonstration notebook
 ├── requirements.txt
 ├── setup.py
@@ -134,9 +134,11 @@ python train.py --config configs/config.yaml
 # With CLI overrides (CLI takes precedence over config)
 python train.py \
   --data_dir /path/to/synapse \
-  --epochs 100 \
-  --batch_size 8 \
-  --lr 1e-4 \
+  --epochs 400 \
+  --batch_size 12 \
+  --lr 3e-4 \
+  --weight_decay 1e-4 \
+  --patience 50 \
   --deep_supervision \
   --amp
 ```
@@ -144,11 +146,11 @@ python train.py \
 **Key training features:**
 - Mixed precision training (`--amp`) via `torch.cuda.amp`
 - Exponential Moving Average (EMA) for improved model generalization
-- Advanced data augmentations (Elastic deformation, Cutout, Random scale/crop)
-- Cosine annealing LR scheduler (η_min = 1e-6)
-- Differential learning rates: encoder LR scaled by `--encoder_lr_scale` (default 0.1)
+- Advanced data augmentations: **Elastic deformation**, **Cutout/random erasing**, **Random scale + crop** (see `utils/augmentation.py`)
+- LR warmup (10 epochs, linear ramp from 1%) + Cosine annealing (η_min = 1e-6)
+- Differential learning rates: encoder LR scaled by `--encoder_lr_scale` (default 0.1×)
 - Gradient clipping (`--grad_clip 1.0`)
-- Early stopping with configurable patience (`--patience 15`)
+- Early stopping with configurable patience (`--patience 50` recommended)
 - TensorBoard logging + training curve plots
 - Checkpoint saving: `best_model.pth`, `latest.pth`, periodic `checkpoint_epochN.pth`
 - Resume training from any checkpoint via `--resume`
@@ -171,6 +173,8 @@ Outputs:
 ### Demonstration
 
 An interactive demonstration of the model's capabilities is available in `Demo_Segmentation.ipynb`. This notebook provides a straightforward way to load a pre-trained model, run inference on sample data, and comprehensively visualize the multi-organ segmentation results along with overlay generation and per-slice metrics.
+
+The full end-to-end training workflow, including the latest stable run configuration and all bugfixes, is documented in `Asympt_Workflow.ipynb`.
 
 ### Inference
 
@@ -195,10 +199,10 @@ Supported input formats: `.nii`, `.nii.gz`, `.png`, `.jpg`, `.npy`, `.npz`
 
 ## Loss Functions
 
-AsymPT uses a **Combined Loss** of Dice + Cross-Entropy, newly enhanced with **Label Smoothing** to prevent overconfidence:
+AsymPT uses a **Combined Loss** of Dice + Cross-Entropy, enhanced with **Label Smoothing** to prevent overconfidence:
 
 ```
-L_total = w_dice * L_dice + w_ce * L_ce(smoothed_labels)
+L_total = w_dice * L_dice + w_ce * L_ce(label_smoothing)
 ```
 
 With deep supervision enabled (default), the final loss is a weighted sum over 3 decoder outputs:
@@ -206,6 +210,38 @@ With deep supervision enabled (default), the final loss is a weighted sum over 3
 ```
 L_ds = 1.0 * L_main + 0.4 * L_aux1 + 0.2 * L_aux2
 ```
+
+**Recommended weights (from stable run):**
+- `dice_weight = 1.5` — higher Dice weight improves per-class Dice directly
+- `ce_weight = 1.0`
+- `label_smoothing = 0.0` (default, can be tuned to reduce train–val gap)
+
+An optional `focal_weight` parameter activates Focal Loss for handling hard negatives and very small organs (e.g. Esophagus, Aorta).
+
+---
+
+## Data Augmentation
+
+`utils/augmentation.py` provides three augmentation strategies designed for abdominal CT:
+
+| Function | Description | Probability |
+|---|---|---|
+| `elastic_deformation` | Smooth random displacement field (simulates soft-tissue motion) | 0.3 |
+| `random_scale_crop` | Scale by 0.8–1.2×, then crop/pad back to 224×224 | 0.5 |
+| `cutout` | Random rectangular holes erased from image (label unchanged) | 0.3 |
+
+Call `apply_augmentation_pipeline(image, label)` to apply all three in sequence during training.
+
+---
+
+## Visualization
+
+`utils/visualization.py` provides:
+
+- `visualize_predictions_grid` — curated grid display (selects slices with most organs), showing input / GT / prediction / error map per row, with per-slice Dice score
+- `compute_sample_dice` — per-class and mean Dice for a single 2-D slice
+- `save_predictions_batch` — saves visualizations for a batch to disk
+- `plot_training_curves` — training/validation loss and Dice curves
 
 ---
 
@@ -226,6 +262,41 @@ The model is evaluated on the **Synapse Multi-Organ CT Segmentation** dataset wi
 | 8 | Aorta |
 
 Request access at: [Synapse Multi-Atlas Segmentation Challenge](https://www.synapse.org/#!Synapse:syn3193805/wiki/89480)
+
+---
+
+## Recommended Hyperparameters
+
+Based on the latest stable run (best Val Dice 87.88%):
+
+| Hyperparameter | Value | Notes |
+|---|---|---|
+| `lr` | `3e-4` | AdamW base LR for non-encoder params |
+| `encoder_lr_scale` | `0.1` | Encoder gets 3e-5 |
+| `weight_decay` | `1e-4` | |
+| `batch_size` | `12` | Single T4 GPU; reduce to 8 for <16 GB |
+| `epochs` | `400` | Early stopped at 219 |
+| `patience` | `50` | Large patience needed; Dice plateaus |
+| `warmup_epochs` | `10` | Linear ramp 1% → 100% of LR |
+| `dice_weight` | `1.5` | Higher Dice weighting helps |
+| `ce_weight` | `1.0` | |
+| `amp` | `True` | ~2× speedup, minimal accuracy loss |
+| `grad_clip` | `1.0` | |
+| `pin_memory` | `True` | Speeds up CPU→GPU transfer |
+| `persistent_workers` | `True` | Reduces DataLoader overhead |
+| `prefetch_factor` | `2` | Keeps GPU fed |
+| `cudnn.benchmark` | `True` | Optimize convolution algorithms |
+
+---
+
+## Known Issues & Bug Fixes
+
+The following issues were identified and fixed in the stable run (see commit `5a29a16`):
+
+- **Loss key lookup**: `train_epoch` / `validate_epoch` must use `'total'` (not `'total_loss'`) when accessing the loss dict returned by `CombinedLoss`.
+- **Metric access**: Use `.get('mean_dice', 0.0)` and `.get(class_idx, 0.0)` for safe access when a validation epoch returns no foreground samples.
+- **Axes indexing**: When `num_show == 1`, `plt.subplots(1, 4)` returns a 1-D axes array; index as `axes[np.newaxis, :]` before 2-D row/col access.
+- **Slice selection**: Replace `sum > 0` foreground filter with organ-class-ranked selection (score = `num_unique_organs × 1000 + fg_pixels`) for both visualisation and inference cells.
 
 ---
 
