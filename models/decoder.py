@@ -250,7 +250,8 @@ class AFNetDecoder(nn.Module):
         decoder_channels: List[int] = [256, 128, 64, 32],
         num_classes: int = 9,
         use_attention: bool = True,
-        gcv_dim: Optional[int] = None
+        gcv_dim: Optional[int] = None,
+        skip_112_channels: int = 0
     ):
         super().__init__()
         
@@ -285,12 +286,12 @@ class AFNetDecoder(nn.Module):
             use_attention=use_attention
         )
         
-        # Level 2: 56×56 → 112×112, no skip
+        # Level 2: 56×56 → 112×112, with optional 112×112 skip from upsampled F1
         self.decoder2 = DecoderBlock(
             in_channels=decoder_channels[1],
-            skip_channels=0,
+            skip_channels=skip_112_channels,
             out_channels=decoder_channels[2],
-            use_attention=False
+            use_attention=use_attention and skip_112_channels > 0
         )
         
         # Level 3: 112×112 → 224×224, no skip
@@ -321,6 +322,7 @@ class AFNetDecoder(nn.Module):
         skip_hybrid: torch.Tensor,
         skip_encoder: torch.Tensor,
         gcv: Optional[torch.Tensor] = None,
+        skip_112: Optional[torch.Tensor] = None,
         return_deep_supervision: bool = False
     ) -> Dict[str, torch.Tensor]:
         """
@@ -360,8 +362,8 @@ class AFNetDecoder(nn.Module):
         # Decode level 1: 28×28 → 56×56
         d1 = self.decoder1(d0, skip_encoder)
         
-        # Decode level 2: 56×56 → 112×112
-        d2 = self.decoder2(d1, None)
+        # Decode level 2: 56×56 → 112×112 (with optional 112×112 skip)
+        d2 = self.decoder2(d1, skip_112)
         
         # Decode level 3: 112×112 → 224×224
         d3 = self.decoder3(d2, None)

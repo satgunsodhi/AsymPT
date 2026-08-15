@@ -131,7 +131,7 @@ class TransformerBranch(nn.Module):
                     mlp_ratio=mlp_ratio,
                     qkv_bias=True,
                     attn_drop=0.0,
-                    drop_path=0.1,
+                    drop_path=0.15,
                 )
             )
         

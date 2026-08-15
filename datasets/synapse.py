@@ -15,6 +15,7 @@ import os
 import h5py
 import numpy as np
 import torch
+import torch.nn.functional as F
 from torch.utils.data import Dataset, DataLoader
 from typing import Dict, List, Optional, Tuple, Callable
 import random
@@ -245,6 +246,149 @@ class SynapseDataset(Dataset):
             image = image + noise
         
         return image.copy(), label.copy()
+
+
+class CachedSynapseDataset(Dataset):
+    """
+    High-performance Synapse dataset that pre-loads ALL data into RAM.
+    
+    Eliminates per-sample disk I/O and scipy resize bottleneck.
+    Augmentations run as fast PyTorch tensor ops, keeping the GPU fed.
+    
+    Args:
+        data_dir: Path to directory containing .h5 or .npz files
+        img_size: Target spatial size (default: 224)
+        augment: Whether to apply data augmentation
+        use_advanced_augmentation: Use elastic deformation, scale-crop, cutout
+    """
+    
+    NUM_CLASSES = 9
+    
+    def __init__(
+        self,
+        data_dir: str,
+        img_size: int = 224,
+        augment: bool = False,
+        use_advanced_augmentation: bool = True
+    ):
+        super().__init__()
+        self.img_size = img_size
+        self.augment = augment
+        self.use_advanced_augmentation = use_advanced_augmentation
+        
+        self.images: List[torch.Tensor] = []
+        self.labels: List[torch.Tensor] = []
+        
+        self._load_and_cache(data_dir)
+    
+    def _load_and_cache(self, data_dir: str):
+        """Load all data into RAM as pre-processed tensors."""
+        
+        files = sorted([
+            os.path.join(data_dir, f)
+            for f in os.listdir(data_dir)
+            if f.endswith('.h5') or f.endswith('.npz')
+        ]) if os.path.exists(data_dir) else []
+        
+        if not files:
+            print(f"Warning: No data files found in {data_dir}. Creating dummy samples.")
+            for _ in range(100 if self.augment else 20):
+                self.images.append(torch.randn(3, self.img_size, self.img_size))
+                self.labels.append(torch.randint(0, self.NUM_CLASSES, (self.img_size, self.img_size)))
+            return
+        
+        print(f'Pre-loading {len(files)} files from {data_dir}...')
+        
+        for fpath in files:
+            if fpath.endswith('.h5'):
+                with h5py.File(fpath, 'r') as f:
+                    imgs = f['image'][:]
+                    lbls = f['label'][:]
+                for i in range(imgs.shape[0]):
+                    self._add_sample(imgs[i], lbls[i])
+            else:
+                data = np.load(fpath)
+                self._add_sample(data['image'], data['label'])
+        
+        print(f'  Cached {len(self.images)} slices (pre-resized to {self.img_size}x{self.img_size})')
+    
+    def _add_sample(self, image: np.ndarray, label: np.ndarray):
+        """Convert, resize, normalize, and cache a single sample."""
+        
+        # To tensor
+        image = torch.tensor(image, dtype=torch.float32)
+        if image.ndim == 2:
+            image = image.unsqueeze(0)
+        image = image.repeat(3, 1, 1) if image.shape[0] == 1 else image
+        label = torch.tensor(label, dtype=torch.long)
+        
+        # Pre-resize
+        if image.shape[-2:] != (self.img_size, self.img_size):
+            image = F.interpolate(
+                image.unsqueeze(0),
+                size=(self.img_size, self.img_size),
+                mode='bilinear', align_corners=False
+            ).squeeze(0)
+            label = F.interpolate(
+                label.unsqueeze(0).unsqueeze(0).float(),
+                size=(self.img_size, self.img_size),
+                mode='nearest'
+            ).squeeze(0).squeeze(0).long()
+        
+        # Pre-normalize (z-score)
+        mean = image.mean()
+        std = image.std() + 1e-8
+        image = (image - mean) / std
+        
+        self.images.append(image)
+        self.labels.append(label)
+    
+    def __len__(self) -> int:
+        return len(self.images)
+    
+    def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
+        image = self.images[idx].clone()
+        label = self.labels[idx].clone()
+        
+        if self.augment:
+            if self.use_advanced_augmentation:
+                # Use the full augmentation pipeline from utils/augmentation.py
+                from utils.augmentation import apply_augmentation_pipeline
+                image, label = apply_augmentation_pipeline(
+                    image, label,
+                    enable_elastic=True,
+                    enable_scale_crop=True,
+                    enable_cutout=True,
+                    enable_basic=True
+                )
+            else:
+                # Basic augmentations only (flips, rotations, intensity)
+                image, label = self._basic_augment(image, label)
+        
+        return {'image': image, 'label': label}
+    
+    def _basic_augment(
+        self, image: torch.Tensor, label: torch.Tensor
+    ) -> tuple:
+        """Basic augmentations: flips, rotations, intensity."""
+        if random.random() > 0.5:
+            image = torch.flip(image, dims=[2])
+            label = torch.flip(label, dims=[1])
+        if random.random() > 0.5:
+            image = torch.flip(image, dims=[1])
+            label = torch.flip(label, dims=[0])
+        k = random.randint(0, 3)
+        if k > 0:
+            image = torch.rot90(image, k, dims=[1, 2])
+            label = torch.rot90(label, k, dims=[0, 1])
+        if random.random() > 0.5:
+            scale = 0.9 + 0.2 * random.random()
+            shift = (random.random() - 0.5) * 0.2
+            image = image * scale + shift
+        if random.random() > 0.5:
+            noise = torch.randn_like(image) * random.uniform(0.02, 0.08)
+            image = image + noise
+        return image, label
 
 
 class SynapseDataModule:

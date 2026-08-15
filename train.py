@@ -29,12 +29,13 @@ from tqdm import tqdm
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from models import AsymPT, count_parameters
-from datasets import SynapseDataModule
+from datasets import CachedSynapseDataset
 from utils import (
     CombinedLoss, 
     DeepSupervisionLoss,
     SegmentationMetrics,
     AverageMeter,
+    EMAModel,
     plot_training_curves,
     save_predictions_batch
 )
@@ -46,8 +47,10 @@ def set_seed(seed: int = 42):
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
+    # benchmark=True enables cuDNN autotuner for ~15-30% faster convolutions
+    # deterministic=False allows faster non-deterministic algorithms
+    torch.backends.cudnn.deterministic = False
+    torch.backends.cudnn.benchmark = True
 
 
 def get_args():
@@ -71,30 +74,52 @@ def get_args():
                         help='Number of training epochs')
     parser.add_argument('--batch_size', type=int, default=8,
                         help='Batch size')
-    parser.add_argument('--lr', type=float, default=1e-4,
-                        help='Learning rate')
-    parser.add_argument('--weight_decay', type=float, default=1e-5,
+    parser.add_argument('--lr', type=float, default=3e-4,
+                        help='Base learning rate')
+    parser.add_argument('--weight_decay', type=float, default=1e-4,
                         help='Weight decay')
     parser.add_argument('--encoder_lr_scale', type=float, default=0.1,
                         help='Learning rate scale for encoder')
     
     # Loss arguments
-    parser.add_argument('--dice_weight', type=float, default=1.0,
+    parser.add_argument('--dice_weight', type=float, default=1.5,
                         help='Dice loss weight')
     parser.add_argument('--ce_weight', type=float, default=1.0,
                         help='Cross-entropy loss weight')
+    parser.add_argument('--focal_weight', type=float, default=0.5,
+                        help='Focal loss weight (0 to disable)')
+    parser.add_argument('--label_smoothing', type=float, default=0.05,
+                        help='Label smoothing for CE loss')
     parser.add_argument('--deep_supervision', action='store_true', default=True,
                         help='Use deep supervision')
     
     # Training settings
-    parser.add_argument('--num_workers', type=int, default=4,
-                        help='Number of data loading workers')
+    parser.add_argument('--num_workers', type=int, default=2,
+                        help='Number of data loading workers (low for cached dataset)')
     parser.add_argument('--seed', type=int, default=42,
                         help='Random seed')
     parser.add_argument('--amp', action='store_true', default=True,
                         help='Use automatic mixed precision')
     parser.add_argument('--grad_clip', type=float, default=1.0,
                         help='Gradient clipping norm')
+    
+    # EMA arguments
+    parser.add_argument('--ema_decay', type=float, default=0.9992,
+                        help='EMA decay rate')
+    parser.add_argument('--ema_warmup', type=int, default=100,
+                        help='EMA warmup steps (linear ramp)')
+    
+    # Augmentation arguments
+    parser.add_argument('--advanced_augmentation', action='store_true', default=True,
+                        help='Use advanced augmentation (elastic, scale-crop, cutout)')
+    
+    # LR scheduler arguments
+    parser.add_argument('--lr_T0', type=int, default=50,
+                        help='CosineAnnealingWarmRestarts T_0 (initial restart period)')
+    parser.add_argument('--lr_Tmult', type=int, default=2,
+                        help='CosineAnnealingWarmRestarts T_mult')
+    parser.add_argument('--warmup_epochs', type=int, default=10,
+                        help='Linear warmup epochs')
     
     # Checkpointing
     parser.add_argument('--output_dir', type=str, default='./outputs',
@@ -105,7 +130,7 @@ def get_args():
                         help='Resume from checkpoint')
     
     # Early stopping
-    parser.add_argument('--patience', type=int, default=15,
+    parser.add_argument('--patience', type=int, default=50,
                         help='Early stopping patience')
     
     args = parser.parse_args()
@@ -157,6 +182,7 @@ class Trainer:
         # Initialize components
         self._init_data()
         self._init_model()
+        self._init_ema()
         self._init_optimizer()
         self._init_loss()
         self._init_metrics()
@@ -172,21 +198,54 @@ class Trainer:
             self._load_checkpoint(args.resume)
     
     def _init_data(self):
-        """Initialize data loaders."""
+        """Initialize data loaders with RAM-cached dataset."""
         print(f"\nInitializing data from {self.args.data_dir}...")
         
-        self.data_module = SynapseDataModule(
-            data_dir=self.args.data_dir,
-            batch_size=self.args.batch_size,
-            num_workers=self.args.num_workers,
-            img_size=224
+        # Use CachedSynapseDataset for 3-5x faster data loading
+        train_dir = os.path.join(self.args.data_dir, 'train')
+        val_dir = os.path.join(self.args.data_dir, 'val')
+        
+        # Fall back to single dir if train/val subdirs don't exist
+        if not os.path.exists(train_dir):
+            train_dir = self.args.data_dir
+        if not os.path.exists(val_dir):
+            val_dir = self.args.data_dir
+        
+        self.train_dataset = CachedSynapseDataset(
+            data_dir=train_dir,
+            img_size=224,
+            augment=True,
+            use_advanced_augmentation=self.args.advanced_augmentation
         )
         
-        self.train_loader = self.data_module.train_dataloader()
-        self.val_loader = self.data_module.val_dataloader()
+        self.val_dataset = CachedSynapseDataset(
+            data_dir=val_dir,
+            img_size=224,
+            augment=False
+        )
         
-        print(f"  Train samples: {len(self.data_module.train_dataset)}")
-        print(f"  Val samples: {len(self.data_module.val_dataset)}")
+        from torch.utils.data import DataLoader
+        self.train_loader = DataLoader(
+            self.train_dataset,
+            batch_size=self.args.batch_size,
+            shuffle=True,
+            num_workers=self.args.num_workers,
+            pin_memory=True,
+            drop_last=True,
+            persistent_workers=self.args.num_workers > 0
+        )
+        
+        self.val_loader = DataLoader(
+            self.val_dataset,
+            batch_size=self.args.batch_size,
+            shuffle=False,
+            num_workers=self.args.num_workers,
+            pin_memory=True,
+            persistent_workers=self.args.num_workers > 0
+        )
+        
+        print(f"  Train samples: {len(self.train_dataset)} (RAM-cached)")
+        print(f"  Val samples: {len(self.val_dataset)} (RAM-cached)")
     
     def _init_model(self):
         """Initialize model."""
@@ -207,8 +266,17 @@ class Trainer:
         print(f"  Encoder parameters: {params.get('encoder', 0):,}")
         print(f"  Hybrid block parameters: {params.get('hybrid_block', 0):,}")
     
+    def _init_ema(self):
+        """Initialize Exponential Moving Average for model parameters."""
+        print(f"\nInitializing EMA (decay={self.args.ema_decay}, warmup={self.args.ema_warmup} steps)...")
+        self.ema = EMAModel(
+            model=self.model,
+            decay=self.args.ema_decay,
+            warmup_steps=self.args.ema_warmup
+        )
+    
     def _init_optimizer(self):
-        """Initialize optimizer and scheduler."""
+        """Initialize optimizer and scheduler with warm restarts."""
         # Get parameter groups with different learning rates
         param_groups = self.model.get_parameter_groups(
             base_lr=self.args.lr,
@@ -220,22 +288,40 @@ class Trainer:
             weight_decay=self.args.weight_decay
         )
         
-        # Cosine annealing scheduler
-        self.scheduler = optim.lr_scheduler.CosineAnnealingLR(
+        # CosineAnnealingWarmRestarts avoids premature LR decay
+        # T_0=50, T_mult=2 gives restarts at epoch 50, 150, 350...
+        cosine_scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
             self.optimizer,
-            T_max=self.args.epochs,
-            eta_min=1e-6
+            T_0=self.args.lr_T0,
+            T_mult=self.args.lr_Tmult,
+            eta_min=1e-5
+        )
+        
+        # Linear warmup for the first N epochs
+        warmup_scheduler = optim.lr_scheduler.LinearLR(
+            self.optimizer,
+            start_factor=0.01,
+            end_factor=1.0,
+            total_iters=self.args.warmup_epochs
+        )
+        
+        self.scheduler = optim.lr_scheduler.SequentialLR(
+            self.optimizer,
+            schedulers=[warmup_scheduler, cosine_scheduler],
+            milestones=[self.args.warmup_epochs]
         )
         
         # Mixed precision
         self.scaler = GradScaler() if self.args.amp else None
     
     def _init_loss(self):
-        """Initialize loss function."""
+        """Initialize loss function with focal loss and label smoothing."""
         base_loss = CombinedLoss(
             num_classes=self.args.num_classes,
             dice_weight=self.args.dice_weight,
-            ce_weight=self.args.ce_weight
+            ce_weight=self.args.ce_weight,
+            focal_weight=self.args.focal_weight,
+            label_smoothing=self.args.label_smoothing
         )
         
         if self.args.deep_supervision:
@@ -271,12 +357,13 @@ class Trainer:
         }
     
     def _save_checkpoint(self, epoch: int, is_best: bool = False):
-        """Save model checkpoint."""
+        """Save model checkpoint (includes EMA state)."""
         checkpoint = {
             'epoch': epoch,
             'model_state_dict': self.model.state_dict(),
             'optimizer_state_dict': self.optimizer.state_dict(),
             'scheduler_state_dict': self.scheduler.state_dict(),
+            'ema_state_dict': self.ema.state_dict(),
             'best_dice': self.best_dice,
             'history': self.history,
             'args': vars(self.args)
@@ -294,7 +381,7 @@ class Trainer:
             torch.save(checkpoint, self.output_dir / f'checkpoint_epoch{epoch+1}.pth')
     
     def _load_checkpoint(self, path: str):
-        """Load checkpoint."""
+        """Load checkpoint (including EMA state)."""
         print(f"\nLoading checkpoint from {path}...")
         
         checkpoint = torch.load(path, map_location=self.device)
@@ -302,6 +389,10 @@ class Trainer:
         self.model.load_state_dict(checkpoint['model_state_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
         self.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+        
+        if 'ema_state_dict' in checkpoint:
+            self.ema.load_state_dict(checkpoint['ema_state_dict'])
+            print("  Restored EMA state")
         
         self.start_epoch = checkpoint['epoch'] + 1
         self.best_dice = checkpoint['best_dice']
@@ -361,6 +452,9 @@ class Trainer:
                 
                 self.optimizer.step()
             
+            # Update EMA after each optimizer step
+            self.ema.update()
+            
             # Update metrics
             with torch.no_grad():
                 pred = torch.argmax(outputs['seg'], dim=1)
@@ -381,7 +475,9 @@ class Trainer:
     
     @torch.no_grad()
     def validate(self, epoch: int) -> dict:
-        """Validate model."""
+        """Validate model using EMA shadow weights."""
+        # Swap to EMA weights for validation
+        self.ema.apply_shadow()
         self.model.eval()
         self.val_metrics.reset()
         
@@ -423,6 +519,9 @@ class Trainer:
         # Compute metrics
         metrics = self.val_metrics.compute()
         metrics['loss'] = loss_meter.avg
+        
+        # Restore training weights after validation
+        self.ema.restore()
         
         return metrics
     

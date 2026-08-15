@@ -128,6 +128,34 @@ class AsymPT(nn.Module):
             nn.SiLU(inplace=True)
         )
         
+        # Project F4 (7×7) — was previously unused entirely
+        self.proj_f4 = nn.Sequential(
+            nn.Conv2d(enc_ch['f4'], bottleneck_channels, kernel_size=1, bias=False),
+            nn.BatchNorm2d(bottleneck_channels),
+            nn.SiLU(inplace=True)
+        )
+        
+        # Fuse F4 context into F3 before the Swin bottleneck
+        # F4 (7×7) is upsampled to 14×14 and added to F3 via a gated residual
+        self.f4_upsample = nn.Sequential(
+            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
+            nn.Conv2d(bottleneck_channels, bottleneck_channels, kernel_size=3, padding=1, bias=False),
+            nn.BatchNorm2d(bottleneck_channels),
+            nn.SiLU(inplace=True)
+        )
+        self.f4_gate = nn.Sequential(
+            nn.Linear(bottleneck_channels * 2, bottleneck_channels),
+            nn.Sigmoid()
+        )
+        
+        # Skip projection for 112×112 level: bilinear-upsample F1(56×56,64ch) → (112×112,32ch)
+        self.skip_112_proj = nn.Sequential(
+            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
+            nn.Conv2d(64, 32, kernel_size=3, padding=1, bias=False),
+            nn.BatchNorm2d(32),
+            nn.SiLU(inplace=True)
+        )
+        
         # ========================================
         # Stage 2: Parallel Hybrid Block (28×28)
         # ========================================
@@ -152,7 +180,8 @@ class AsymPT(nn.Module):
             num_heads=8,
             window_size=7,
             num_blocks=4,
-            output_gcv=True
+            output_gcv=True,
+            drop_path=0.15  # Increased from 0.1 for regularization
         )
         
         # Global context injection for decoder guidance
@@ -166,13 +195,14 @@ class AsymPT(nn.Module):
         # Stage 4: U-Net Decoder
         # ========================================
         self.decoder = AFNetDecoder(
-            encoder_channels={'f1': 64},  # Only f1 is used as skip
+            encoder_channels={'f1': 64},  # Only f1 is used as skip at 56×56
             hybrid_channels=hybrid_out_channels,
             bottleneck_channels=bottleneck_channels,
             decoder_channels=decoder_channels,
             num_classes=num_classes,
             use_attention=True,
-            gcv_dim=bottleneck_channels
+            gcv_dim=bottleneck_channels,
+            skip_112_channels=32  # NEW: skip at 112×112 from upsampled F1
         )
         
         # Dropout for regularization
@@ -206,16 +236,32 @@ class AsymPT(nn.Module):
         f1 = self.proj_f1(encoder_features['f1'])
         f2 = self.proj_f2(encoder_features['f2'])
         f3 = self.proj_f3(encoder_features['f3'])
+        f4 = self.proj_f4(encoder_features['f4'])
+        
+        # Fuse F4 context into F3 via gated residual
+        f4_up = self.f4_upsample(f4)  # 7×7 → 14×14
+        # Compute gate from concatenated global descriptors
+        f3_pool = torch.mean(f3, dim=[2, 3])  # [B, C]
+        f4_pool = torch.mean(f4_up, dim=[2, 3])  # [B, C]
+        gate = self.f4_gate(torch.cat([f3_pool, f4_pool], dim=1))  # [B, C]
+        gate = gate.unsqueeze(-1).unsqueeze(-1)  # [B, C, 1, 1]
+        f3 = f3 + gate * f4_up  # Gated residual fusion
+        
         hybrid_out, cnn_feat, trans_feat = self.hybrid_block(f2)
         hybrid_out = self.dropout(hybrid_out)
         bottleneck_out, gcv = self.swin_bottleneck(f3)
         bottleneck_enhanced = self.gcv_injector(bottleneck_out, gcv)
         bottleneck_enhanced = self.dropout(bottleneck_enhanced)
+        
+        # Create 112×112 skip from F1
+        skip_112 = self.skip_112_proj(f1)  # 56×56,64ch → 112×112,32ch
+        
         decoder_outputs = self.decoder(
             bottleneck_features=bottleneck_enhanced,
             skip_hybrid=hybrid_out,
             skip_encoder=f1,
             gcv=gcv,
+            skip_112=skip_112,
             return_deep_supervision=self.use_deep_supervision and self.training
         )
         outputs['seg'] = decoder_outputs['seg']
@@ -226,6 +272,7 @@ class AsymPT(nn.Module):
             outputs['encoder_f1'] = f1
             outputs['encoder_f2'] = f2
             outputs['encoder_f3'] = f3
+            outputs['encoder_f4'] = f4
             outputs['hybrid_out'] = hybrid_out
             outputs['cnn_feat'] = cnn_feat
             outputs['trans_feat'] = trans_feat
