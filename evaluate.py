@@ -28,7 +28,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from models import AsymPT
-from datasets import SynapseDataset
+from datasets import SynapseDataset, CachedSynapseDataset
 from utils import (
     SegmentationMetrics,
     visualize_segmentation,
@@ -55,6 +55,14 @@ def get_args():
                         help='Save prediction visualizations')
     parser.add_argument('--batch_size', type=int, default=1,
                         help='Batch size for evaluation')
+    
+    # TTA arguments
+    parser.add_argument('--tta', action='store_true', default=False,
+                        help='Enable Test-Time Augmentation')
+    parser.add_argument('--tta_multiscale', action='store_true', default=False,
+                        help='Enable multi-scale TTA (adds 0.75x and 1.25x)')
+    parser.add_argument('--use_ema', action='store_true', default=True,
+                        help='Use EMA weights from checkpoint if available')
     
     return parser.parse_args()
 
@@ -92,7 +100,7 @@ class Evaluator:
         )
     
     def _load_model(self):
-        """Load trained model from checkpoint."""
+        """Load trained model from checkpoint, preferring EMA weights."""
         print(f"\nLoading model from {self.args.checkpoint}...")
         
         # Load checkpoint
@@ -114,6 +122,17 @@ class Evaluator:
         
         # Load weights
         self.model.load_state_dict(checkpoint['model_state_dict'])
+        
+        # Apply EMA weights if available and requested
+        if self.args.use_ema and 'ema_state_dict' in checkpoint:
+            print("  Loading EMA shadow weights for evaluation...")
+            ema_state = checkpoint['ema_state_dict']
+            shadow_params = ema_state.get('shadow_params', {})
+            for name, param in self.model.named_parameters():
+                if name in shadow_params:
+                    param.data.copy_(shadow_params[name])
+            print(f"  Applied EMA weights ({len(shadow_params)} parameters)")
+        
         self.model = self.model.to(self.device)
         self.model.eval()
         
@@ -122,6 +141,9 @@ class Evaluator:
             print(f"  Trained for {checkpoint['epoch'] + 1} epochs")
         if 'best_dice' in checkpoint:
             print(f"  Best validation Dice: {checkpoint['best_dice']:.4f}")
+        if self.args.tta:
+            print(f"  TTA enabled (multi-flip" + (
+                " + multi-scale)" if self.args.tta_multiscale else ")"))
     
     def _init_dataset(self):
         """Initialize evaluation dataset."""
@@ -163,12 +185,13 @@ class Evaluator:
             labels = batch['label'].to(self.device)
             names = batch['name']
             
-            # Forward pass
-            with autocast():
-                outputs = self.model(images)
-            
-            # Get predictions
-            pred = torch.argmax(outputs['seg'], dim=1)
+            # Forward pass with optional TTA
+            if self.args.tta:
+                pred = self._tta_predict(images)
+            else:
+                with autocast():
+                    outputs = self.model(images)
+                pred = torch.argmax(outputs['seg'], dim=1)
             
             # Update metrics
             self.metrics.update(pred, labels)
@@ -291,6 +314,109 @@ class Evaluator:
             print(f"{class_name:<12} {dice:>10.4f} {hd95:>12.2f}")
         
         print("-"*45)
+    
+    def _tta_predict(self, images: torch.Tensor) -> torch.Tensor:
+        """
+        Test-Time Augmentation: average softmax probabilities across
+        multiple augmented views of the input.
+        
+        Augmentations:
+        - Original
+        - Horizontal flip
+        - Vertical flip
+        - Both flips (180° rotation)
+        - Optional: multi-scale (0.75x, 1.0x, 1.25x)
+        
+        For multi-scale: we scale the image, then resize back to 224×224
+        (model's native resolution) before inference, so the model sees
+        the content at different effective scales while maintaining
+        compatible spatial dimensions for Swin window partitioning.
+        
+        Args:
+            images: [B, C, H, W] input batch
+            
+        Returns:
+            pred: [B, H, W] argmax predictions from averaged probabilities
+        """
+        import torch.nn.functional as F
+        
+        B, C, H, W = images.shape
+        MODEL_SIZE = 224  # Model's native resolution
+        
+        # Define flip transforms
+        flip_transforms = [
+            None,          # Original
+            [3],           # Horizontal flip (W dim)
+            [2],           # Vertical flip (H dim)
+            [2, 3],        # Both flips
+        ]
+        
+        # Define scales
+        scales = [1.0]
+        if self.args.tta_multiscale:
+            scales = [0.75, 1.0, 1.25]
+        
+        # Accumulate softmax probabilities at original resolution
+        prob_sum = torch.zeros(B, self.args.num_classes, H, W, device=images.device)
+        n_views = 0
+        
+        for scale in scales:
+            if scale != 1.0:
+                # Scale then resize back to model's native resolution
+                # This makes the model see content at different effective scales
+                scaled_h = int(H * scale)
+                scaled_w = int(W * scale)
+                # Scale up/down, then resize to 224×224
+                scaled_images = F.interpolate(
+                    images, size=(scaled_h, scaled_w),
+                    mode='bilinear', align_corners=False
+                )
+                scaled_images = F.interpolate(
+                    scaled_images, size=(MODEL_SIZE, MODEL_SIZE),
+                    mode='bilinear', align_corners=False
+                )
+            else:
+                # At scale 1.0, just ensure we're at model resolution
+                if H != MODEL_SIZE or W != MODEL_SIZE:
+                    scaled_images = F.interpolate(
+                        images, size=(MODEL_SIZE, MODEL_SIZE),
+                        mode='bilinear', align_corners=False
+                    )
+                else:
+                    scaled_images = images
+            
+            for flip_dims in flip_transforms:
+                # Apply flip
+                if flip_dims is not None:
+                    x = torch.flip(scaled_images, dims=flip_dims)
+                else:
+                    x = scaled_images
+                
+                # Forward pass (always at 224×224)
+                with autocast():
+                    outputs = self.model(x)
+                logits = outputs['seg']
+                
+                # Inverse flip
+                if flip_dims is not None:
+                    logits = torch.flip(logits, dims=flip_dims)
+                
+                # Resize logits to original resolution if needed
+                if logits.shape[2:] != (H, W):
+                    logits = F.interpolate(
+                        logits, size=(H, W),
+                        mode='bilinear', align_corners=False
+                    )
+                
+                # Accumulate softmax probabilities
+                prob_sum += torch.softmax(logits, dim=1)
+                n_views += 1
+        
+        # Average and argmax
+        avg_prob = prob_sum / n_views
+        pred = torch.argmax(avg_prob, dim=1)
+        
+        return pred
 
 
 def main():

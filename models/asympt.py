@@ -239,7 +239,10 @@ class AsymPT(nn.Module):
         f4 = self.proj_f4(encoder_features['f4'])
         
         # Fuse F4 context into F3 via gated residual
-        f4_up = self.f4_upsample(f4)  # 7×7 → 14×14
+        f4_up = self.f4_upsample(f4)  # ~7×7 → ~14×14
+        # Ensure f4_up matches f3's spatial dims (needed for multi-scale TTA)
+        if f4_up.shape[2:] != f3.shape[2:]:
+            f4_up = F.interpolate(f4_up, size=f3.shape[2:], mode='bilinear', align_corners=False)
         # Compute gate from concatenated global descriptors
         f3_pool = torch.mean(f3, dim=[2, 3])  # [B, C]
         f4_pool = torch.mean(f4_up, dim=[2, 3])  # [B, C]

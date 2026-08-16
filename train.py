@@ -315,13 +315,17 @@ class Trainer:
         self.scaler = GradScaler() if self.args.amp else None
     
     def _init_loss(self):
-        """Initialize loss function with focal loss and label smoothing."""
+        """Initialize loss function with focal loss, label smoothing, and class weights."""
+        # Compute class frequency weights from training data
+        class_weights = self._compute_class_weights()
+        
         base_loss = CombinedLoss(
             num_classes=self.args.num_classes,
             dice_weight=self.args.dice_weight,
             ce_weight=self.args.ce_weight,
             focal_weight=self.args.focal_weight,
-            label_smoothing=self.args.label_smoothing
+            label_smoothing=self.args.label_smoothing,
+            class_weights=class_weights
         )
         
         if self.args.deep_supervision:
@@ -331,6 +335,43 @@ class Trainer:
             )
         else:
             self.criterion = base_loss
+    
+    def _compute_class_weights(self):
+        """
+        Compute inverse-frequency class weights from the training dataset.
+        
+        Upweights rare classes (small organs) and downweights dominant classes
+        (background). Weights are normalized so their mean is 1.0.
+        """
+        print("  Computing class frequency weights from training data...")
+        
+        num_classes = self.args.num_classes
+        class_counts = torch.zeros(num_classes, dtype=torch.float64)
+        
+        for i in range(len(self.train_dataset)):
+            label = self.train_dataset.labels[i]
+            for c in range(num_classes):
+                class_counts[c] += (label == c).sum().item()
+        
+        total_pixels = class_counts.sum()
+        class_freq = class_counts / total_pixels
+        
+        # Inverse frequency weighting, clamped to avoid extreme weights
+        # For classes with 0 pixels, use weight of 1.0
+        weights = torch.ones(num_classes, dtype=torch.float32)
+        for c in range(num_classes):
+            if class_freq[c] > 0:
+                weights[c] = 1.0 / (class_freq[c] * num_classes)
+        
+        # Normalize so mean weight = 1.0
+        weights = weights / weights.mean()
+        
+        # Clamp extreme weights to prevent instability
+        weights = weights.clamp(min=0.3, max=5.0)
+        
+        print(f"    Class weights: {[f'{w:.2f}' for w in weights.tolist()]}")
+        
+        return weights
     
     def _init_metrics(self):
         """Initialize metrics."""
