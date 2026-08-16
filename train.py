@@ -371,7 +371,7 @@ class Trainer:
         
         print(f"    Class weights: {[f'{w:.2f}' for w in weights.tolist()]}")
         
-        return weights
+        return weights.to(self.device)
     
     def _init_metrics(self):
         """Initialize metrics."""
