@@ -369,19 +369,21 @@ class AFNetDecoder(nn.Module):
         d3 = self.decoder3(d2, None)
         
         # Final segmentation
-        outputs['seg'] = self.seg_head(d3)
+        seg_out = self.seg_head(d3)
+        outputs['seg'] = seg_out
         
-        # Deep supervision outputs
+        # Deep supervision outputs — match final seg resolution dynamically
         if return_deep_supervision:
+            target_size = seg_out.shape[2:]  # (H, W) of final output
             outputs['ds1'] = F.interpolate(
                 self.deep_supervision['ds1'](d0),
-                size=(224, 224),
+                size=target_size,
                 mode='bilinear',
                 align_corners=True
             )
             outputs['ds2'] = F.interpolate(
                 self.deep_supervision['ds2'](d1),
-                size=(224, 224),
+                size=target_size,
                 mode='bilinear',
                 align_corners=True
             )

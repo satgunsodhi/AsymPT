@@ -85,12 +85,15 @@ class AsymPT(nn.Module):
         bottleneck_channels: int = 256,
         decoder_channels: Optional[List[int]] = None,
         use_deep_supervision: bool = True,
-        dropout_rate: float = 0.1
+        dropout_rate: float = 0.1,
+        img_size: int = 224,
+        swin_num_blocks: int = 4
     ):
         super().__init__()
         
         self.num_classes = num_classes
         self.use_deep_supervision = use_deep_supervision
+        self.img_size = img_size
         
         # Default decoder channels
         if decoder_channels is None:
@@ -160,10 +163,11 @@ class AsymPT(nn.Module):
         # Stage 2: Parallel Hybrid Block (28×28)
         # ========================================
         # This is the core innovation - CNN + Transformer at optimal resolution
+        hybrid_img_size = img_size // 8  # 224->28, 384->48
         self.hybrid_block = ParallelHybridBlock(
             in_channels=hybrid_out_channels,
             out_channels=hybrid_out_channels,
-            img_size=28,
+            img_size=hybrid_img_size,
             num_heads=4,
             window_size=7,
             cnn_blocks=2,
@@ -174,12 +178,13 @@ class AsymPT(nn.Module):
         # Stage 3: Dual Swin Block (14×14)
         # ========================================
         # Pure Transformer for maximum global reasoning
+        bottleneck_res = img_size // 16  # 224->14, 384->24
         self.swin_bottleneck = DualSwinBlock(
             dim=bottleneck_channels,
-            input_resolution=(14, 14),
+            input_resolution=(bottleneck_res, bottleneck_res),
             num_heads=8,
             window_size=7,
-            num_blocks=4,
+            num_blocks=swin_num_blocks,
             output_gcv=True,
             drop_path=0.15  # Increased from 0.1 for regularization
         )

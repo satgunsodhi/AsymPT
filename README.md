@@ -45,7 +45,7 @@ AsymPT processes input images (224×224) through a staged hybrid pipeline:
 | U-Net | 76.85% | 39.70 | 31M | 58B | 6 GB |
 | TransUNet | 77.48% | 31.69 | 105M | 106B | 12 GB |
 | Swin-UNet | 79.13% | 21.55 | 27M | 5.9B | 4 GB |
-| **AsymPT** | **87.88%** | — | **~35–40M** | **28B** | **~8 GB** |
+| **AsymPT** | **87.88%** | — | **~20M** | **28B** | **~8 GB** |
 
 AsymPT targets the best efficiency-performance tradeoff: comparable or better Dice than Swin-UNet, at far lower FLOPs than TransUNet.
 
@@ -218,6 +218,8 @@ L_ds = 1.0 * L_main + 0.4 * L_aux1 + 0.2 * L_aux2
 
 An optional `focal_weight` parameter activates Focal Loss for handling hard negatives and very small organs (e.g. Esophagus, Aorta).
 
+An optional `boundary_weight` parameter activates **Boundary Loss** (Kervadec et al., MIDL 2019) — a distance-transform-based loss that penalizes predictions far from true organ boundaries. Use with `boundary_warmup_start`/`boundary_warmup_end` to linearly ramp it in after initial training stabilises.
+
 ---
 
 ## Data Augmentation
@@ -267,25 +269,28 @@ Request access at: [Synapse Multi-Atlas Segmentation Challenge](https://www.syna
 
 ## Recommended Hyperparameters
 
-Based on the latest stable run (best Val Dice 87.88%):
+Based on the latest stable run (best Val Dice 87.88%) and v5 improvements:
 
 | Hyperparameter | Value | Notes |
 |---|---|---|
 | `lr` | `3e-4` | AdamW base LR for non-encoder params |
-| `encoder_lr_scale` | `0.1` | Encoder gets 3e-5 |
+| `encoder_lr_scale` | `0.05` | Encoder gets 1.5e-5 (was 0.1×) |
 | `weight_decay` | `1e-4` | |
 | `batch_size` | `12` | Single T4 GPU; reduce to 8 for <16 GB |
-| `epochs` | `400` | Early stopped at 219 |
-| `patience` | `50` | Large patience needed; Dice plateaus |
-| `warmup_epochs` | `10` | Linear ramp 1% → 100% of LR |
-| `dice_weight` | `1.5` | Higher Dice weighting helps |
+| `epochs` | `500` | Allows warm-restarts to fully work |
+| `patience` | `60` | Critical — v4 used 20 and regressed |
+| `warmup_epochs` | `15` | Linear ramp 1% → 100% of LR |
+| `lr_T0` | `30` | Warm-restart period (restarts at 30, 90, 210) |
+| `lr_Tmult` | `2` | |
+| `lr_eta_min` | `1e-6` | Lower floor for finer convergence |
+| `swin_num_blocks` | `6` | Deeper Swin bottleneck (was 4) |
+| `dice_weight` | `1.5` | |
 | `ce_weight` | `1.0` | |
-| `amp` | `True` | ~2× speedup, minimal accuracy loss |
+| `focal_weight` | `0.3` | Reduced from 0.5 (stacked reg. was too heavy) |
+| `boundary_weight` | `0.5` | Boundary loss; ramp in from epoch 10–60 |
+| `label_smoothing` | `0.05` | |
+| `amp` | `True` | ~2× speedup |
 | `grad_clip` | `1.0` | |
-| `pin_memory` | `True` | Speeds up CPU→GPU transfer |
-| `persistent_workers` | `True` | Reduces DataLoader overhead |
-| `prefetch_factor` | `2` | Keeps GPU fed |
-| `cudnn.benchmark` | `True` | Optimize convolution algorithms |
 
 ---
 

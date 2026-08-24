@@ -2,7 +2,11 @@
 AsymPT Utils Package
 """
 
-from .losses import DiceLoss, FocalLoss, CombinedLoss, DeepSupervisionLoss
+from .losses import (
+    DiceLoss, FocalLoss, BoundaryLoss,
+    CombinedLoss, DeepSupervisionLoss,
+    compute_boundary_warmup_scale
+)
 from .metrics import (
     SegmentationMetrics, 
     AverageMeter,
@@ -25,13 +29,16 @@ from .augmentation import (
     apply_augmentation_pipeline
 )
 from .ema import EMAModel
+from .tta import predict_with_tta, predict_with_tta_argmax
 
 __all__ = [
     # Losses
     'DiceLoss',
-    'FocalLoss', 
+    'FocalLoss',
+    'BoundaryLoss',
     'CombinedLoss',
     'DeepSupervisionLoss',
+    'compute_boundary_warmup_scale',
     # Metrics
     'SegmentationMetrics',
     'AverageMeter',
@@ -52,5 +59,8 @@ __all__ = [
     'apply_augmentation_pipeline',
     # EMA
     'EMAModel',
+    # TTA
+    'predict_with_tta',
+    'predict_with_tta_argmax',
 ]
 

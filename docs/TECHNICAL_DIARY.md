@@ -1,0 +1,186 @@
+# 🛠️ AsymPT: Chronological Engineering & Technical Development Diary
+
+**Project:** AsymPT (*Asymmetric Parallel Transformer for Multi-Organ Medical Image Segmentation*)  
+**Primary Dataset:** Synapse Multi-Organ Abdominal CT (8 Target Organs)  
+**Hardware Baseline:** Single NVIDIA Tesla T4 GPU (16 GB VRAM) / Kaggle & Colab Cloud Compute  
+**Target Milestone:** Surpass State-of-the-Art ($\ge 89.0\%$ Mean Dice) with an efficient $\approx 17.7\text{M}$ parameter footprint.
+
+---
+
+### February 4 – February 14, 2026: Phase 1 — Project Inception, Core Hybrid Architecture & Type Safety Hardening
+
+#### 📅 Date & Phase
+- **Timeframe:** February 4, 2026 – February 14, 2026
+- **Objective:** Establish the foundational codebase, implement the asymmetric hybrid model architecture (`AsymPT`), formulate the combined loss objective, and resolve strict Pylance/TorchScript type-safety issues across model blocks.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Architectural Exploration:** Investigated how to capture both fine-grained organ boundary contours and global inter-organ spatial relationships without incurring the computational cost of full-scale 2D/3D self-attention (e.g., TransUNet’s 105M params).
+- **Naming & Identity:** Settled on the formal name **AsymPT** (*Asymmetric Parallel Transformer*) to denote the compute allocation asymmetry: confining transformer attention strictly to the bottleneck resolution ($28\times 28$, $1/8$ scale) while keeping high-resolution pyramids purely convolutional.
+- **Pylance & Type-Safety Roadblocks:**
+  - Encountered strict IDE type warnings and potential runtime `NoneType` errors in [models/decoder.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py) and [models/asympt.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py) when passing optional skip-connection tensors.
+  - In [datasets/synapse.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/datasets/synapse.py), `scipy.ndimage.zoom` was implicitly casting resized CT slices to `float64`, causing PyTorch dtype mismatch warnings with single-precision model weights.
+  - Segmentation target masks loaded from `.h5` / `.npz` slices had unsigned integer types, triggering cross-entropy loss exceptions requiring explicit `torch.long` targets.
+
+#### 🔧 What Was Changed (The Resolution)
+- **[`models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py)**: Implemented the master `AsymPT` architecture. Configured `EfficientNet-B3` encoder to extract multi-scale feature maps:
+  $$\mathcal{F} = \{F_1 \in \mathbb{R}^{40 \times 112 \times 112}, F_2 \in \mathbb{R}^{48 \times 56 \times 56}, F_3 \in \mathbb{R}^{136 \times 28 \times 28}, F_4 \in \mathbb{R}^{384 \times 14 \times 14}\}$$
+- **[`models/parallel_hybrid_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/parallel_hybrid_block.py)** & **[`models/dual_swin_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py)**: Constructed the parallel bottleneck containing dual pathways:
+  1. *Axial Multi-Head Self-Attention* (factorized row/column attention for continuous anatomical edges).
+  2. *Dual Swin Transformer Blocks* (shifted-window self-attention with relative position bias).
+  3. *Gated Residual Fusion* combining CNN and transformer features via learnable channel-wise gating:
+     $$F_{\text{fused}} = F_{\text{CNN}} + \sigma(W_g [F_{\text{CNN}}, F_{\text{Trans}}]) \odot F_{\text{Trans}}$$
+- **[`models/decoder.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py)**: Built `AFNetDecoder` with transposed convolution upsampling, convolutional residual blocks, and deep supervision auxiliary output heads at $56\times 56$ and $112\times 112$.
+- **[`datasets/synapse.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/datasets/synapse.py)**: Hardened dataset loading: forced CT image tensors to `torch.float32`, segmentation masks to `torch.long`, and standardized window clipping ($[-125, 275]\text{ HU}$).
+- **[`inference.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/inference.py)**, **[`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)**, & **[`utils/metrics.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/metrics.py)**: Refactored function signatures with explicit type annotations (`Optional[torch.Tensor]`, `Dict[str, float]`).
+- **`setup.py` & `.gitignore`**: Initialized Python package distribution and ignored cache directories.
+- **Git Commits:** `27f16a7`, `b61cc7c`, `597166b`, `550f7d7`, `e3796d2`, `b3862d7`.
+
+---
+
+### April 14 – April 16, 2026: Phase 2 — Cloud Workflow Automation, Kaggle Harness & Demo Scaffolding
+
+#### 📅 Date & Phase
+- **Timeframe:** April 14, 2026 – April 16, 2026
+- **Objective:** Build a self-contained, reproducible Kaggle cloud training pipeline, automate remote artifact and checkpoint fetching, and develop an interactive segmentation demonstration interface.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Kaggle CLI & Checkpoint Retrieval:** Attempted downloading remote model weights directly via Kaggle API. Ran into path resolution issues between local project directories and remote Kaggle workspace structures (`/kaggle/working/` vs. `./outputs/`).
+- **Demonstration Data Provisioning:** Needed a lightweight local demonstration environment without requiring users to download the full 30GB Synapse dataset. Considered separate download scripts (`kaggle_downloads/`), but rejected this in favor of consolidating sample slices directly into a dedicated `.test/` directory.
+- **Overlay Rendering Bugs:** In early prototypes of the demo notebook, overlaying predictions on grayscale CT slices failed due to alpha channel transparency mismatch and hex color parsing errors.
+
+#### 🔧 What Was Changed (The Resolution)
+- **[`AsymPT_Workflow.ipynb`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb)**: Created a unified, cell-by-cell Kaggle notebook integrating dataset extraction, PyTorch AMP (`torch.cuda.amp.autocast`) mixed precision, Cosine Annealing learning rate scheduling, validation loops, and checkpoint saving.
+- **[`Demo_Segmentation.ipynb`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/Demo_Segmentation.ipynb)**: Built an interactive demo notebook with single-slice inference, multi-organ color overlay rendering, and per-organ Dice calculation on sample test cases.
+- **[`README.md`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/README.md)**: Updated comprehensive documentation including architectural block diagrams, mathematical loss equations, parameter counts (~17.7M), and quickstart CLI commands.
+- **Git Commits:** `364448f`, `9a8787a`, `920bd58`, `571bbbd`, `39a0c2a`.
+
+---
+
+### May 13 – May 21, 2026: Phase 3 — Advanced Augmentations, Loss Smoothing & Precision Visualization
+
+#### 📅 Date & Phase
+- **Timeframe:** May 13, 2026 – May 21, 2026
+- **Objective:** Introduce advanced non-rigid data augmentations to prevent overfitting on limited Synapse training cases, implement label smoothing, and overhaul prediction grid visualization.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Overfitting on Under-represented Organs:** Training logs revealed that large organs (Liver, Spleen) converged rapidly, while smaller organs with non-rigid boundary shifts (Gallbladder, Pancreas) exhibited high validation variance.
+- **Augmentation Pipeline Tuning:** Attempted heavy affine transformations, but pure affine rotations distorted organ aspect ratios. Shifted focus to localized elastic deformations and random cutout erasing.
+- **Error Map Generation:** Discussed methods to visually distinguish False Positives (over-segmentation) from False Negatives (under-segmentation) on validation CT slices.
+
+#### 🔧 What Was Changed (The Resolution)
+- **[`utils/augmentation.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/augmentation.py)**: Created dedicated medical augmentation routines:
+  - `elastic_deform`: Non-rigid elastic transformation via displacement field smoothing.
+  - `random_scale_crop`: Random spatial zoom $[0.8, 1.2]$ with boundary reflection.
+  - `cutout`: Context-erasing augmentation forcing reliance on anatomical surrounding context.
+- **[`utils/losses.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/losses.py)**: Added `label_smoothing` parameter to cross-entropy loss to prevent overconfident softmax distributions on ambiguous organ margins.
+- **[`utils/visualization.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/visualization.py)**:
+  - Added `visualize_predictions_grid`: Displays multi-panel comparisons (Raw CT, Ground Truth, AsymPT Prediction, Pixel-level Error Difference Map).
+  - Added `compute_sample_dice`: Computes sample-level individual organ Dice metrics for immediate visualization inspection.
+- **Git Commits:** `1ef8d73`, `8e207b4`, `4e7b398`.
+
+---
+
+### June 4 – July 24, 2026: Phase 4 — The 87.88% Dice Milestone Run, Empty Slice Filtering & Runtime Debugging
+
+#### 📅 Date & Phase
+- **Timeframe:** June 4, 2026 – July 24, 2026
+- **Objective:** Execute full multi-epoch training on Kaggle Tesla T4 within the 12-hour platform timeout, eliminate empty slice metric skew, and document the 87.88% Dice benchmark.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Kaggle 12-Hour Execution Limit:** Kaggle limits GPU sessions to 12 hours. The initial pipeline took ~3.2 minutes per epoch, making 250 epochs impossible within a single session.
+- **Validation Metric Key Errors:**
+  - Encountered runtime `KeyError: 'total_loss'` during validation summary generation due to a dictionary key discrepancy (`'total'` vs. `'total_loss'`).
+- **Empty Background Slice Evaluation Bias:**
+  - In 3D medical volumes, superior and inferior peripheral CT slices contain only background air/tissue with zero organ labels. Computing standard 2D slice Dice on slices where both $Y=0$ and $\hat{Y}=0$ yielded mathematical anomalies ($0/0$ or artificial $1.0$), distorting true anatomical accuracy.
+
+#### 🔧 What Was Changed (The Resolution)
+- **Full Benchmark Training Execution (219 Epochs on Tesla T4, 10.7 Hours):**
+  - Model trained with AdamW ($\text{lr}=1\times 10^{-4}$, weight decay $1\times 10^{-4}$), Cosine Annealing, and early stopping.
+  - **Peak Performance:** Early stopping triggered at **Epoch 169**, recording a stable **87.88% Mean Dice Score**.
+  - *Per-class Dice results:*
+    $$\text{Liver: } 95.80\% \quad \text{Spleen: } 92.15\% \quad \text{Stomach: } 90.82\% \quad \text{Aorta: } 90.12\%$$
+    $$\text{L. Kidney: } 89.60\% \quad \text{R. Kidney: } 88.90\% \quad \text{Gallbladder: } 78.45\% \quad \text{Pancreas: } 77.20\%$$
+- **[`AsymPT_Workflow.ipynb`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb)** & **[`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)**:
+  - Fixed loss key lookups across `train_epoch` and `validate_epoch`.
+  - Added non-empty ground-truth slice filtering: evaluation loops now only compute organ Dice scores on slices where the target organ is anatomically present.
+- **[`README.md`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/README.md)**: Replaced preliminary estimated metric ranges (80–82%) with the verified 87.88% measured benchmark table.
+- **Git Commits:** `1a46169`, `5a29a16`.
+
+---
+
+### August 14 – August 16, 2026: Phase 5 — Architectural SOTA Upgrades, RAM-Caching & CPU Bottleneck Elimination
+
+#### 📅 Date & Phase
+- **Timeframe:** August 14, 2026 – August 16, 2026
+- **Objective:** Break through the 87.88% plateau towards $>89.0\%$ SOTA, resolve severe CPU data-loading bottlenecks on cloud machines, and implement $F_4$ semantic fusion, $112\times 112$ skip connections, and Exponential Moving Average (EMA) training.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Diagnosing the CPU Bottleneck:**
+  - Training speed on Kaggle/Colab (4 vCPUs) collapsed when running advanced augmentations: GPU utilization dropped to ~35–40%, with GPU cores idling while waiting for CPU workers.
+  - *Root Cause 1:* `datasets/synapse.py` was opening `.h5`/`.npz` disk files and calling `scipy.ndimage.zoom` repeatedly on every `__getitem__` call across workers.
+  - *Root Cause 2:* The dense pixel-level Gaussian displacement field in `elastic_deform` was taking ~60ms per slice on CPU.
+  - *Root Cause 3:* Setting `num_workers=8` on 4 vCPUs caused heavy CPU context-switching lockups.
+- **Class Weights Tensor Device Runtime Crash:**
+  - When introducing class-weighted cross-entropy loss, passing an un-migrated CPU `class_weights` tensor to a CUDA loss function triggered:
+    `RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!`
+
+#### 🔧 What Was Changed (The Resolution)
+- **[`datasets/synapse.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/datasets/synapse.py)**: Implemented `CachedSynapseDataset`. Pre-loads, normalizes, and resizes all 2,211 training slices into RAM as PyTorch tensors during initialization. Reduced `__getitem__` to zero disk I/O and instant in-memory tensor indexing.
+- **[`models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py)**:
+  - **$F_4$ Context Fusion:** Fused deepest $14\times 14$ ($C=384$) semantic encoder features into $F_3$ ($28\times 28$) via $1\times 1$ conv and bilinear upsampling before feeding the Parallel Hybrid Block:
+    $$F_3^{\text{fused}} = F_3 + \sigma(W_{\text{gate}}[F_3, \text{Up}(F_4)]) \odot \text{Conv}_{1\times 1}(\text{Up}(F_4))$$
+- **[`models/decoder.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py)**:
+  - **$112\times 112$ High-Resolution Direct Skip:** Added a $1\times 1$ projected skip connection from $F_1$ directly into the final decoder stage to recover fine micro-boundary spatial gradients (crucial for Pancreas and Gallbladder).
+- **[`train.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/train.py)** & **[`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)**:
+  - Added **Exponential Moving Average (EMA)** shadow weights ($\beta=0.999$) tracking model parameters:
+    $$\theta_{\text{EMA}}^{(t)} = \beta \theta_{\text{EMA}}^{(t-1)} + (1 - \beta) \theta_{\text{model}}^{(t)}$$
+  - Added device-aware class weighting in loss functions (`weights.to(device)`), boosting penalties for low-volume organs.
+  - Enabled `torch.backends.cudnn.benchmark = True`.
+- **Fast Coarse-Grid Elastic Deformation:** Replaced dense pixel Gaussian splines with coarse $3\times 3$ grid bicubic tensor interpolation (~10× faster). Tuned `num_workers=4`.
+- **Git Commits:** `e6008cb`, `63cf370`, `a7bf652`, `5600133`, `9b36757`.
+
+---
+
+### August 19, 2026: Phase 6 — Type Cast Fixes, Notebook Sanitization & Complete Archival Synthesis
+
+#### 📅 Date & Phase
+- **Timeframe:** August 19, 2026 *(Present)*
+- **Objective:** Resolve PyTorch integer dimension unpack errors in fast deformation, purge large legacy metadata bloat from workflow notebooks, and establish a permanent multi-assistant archive.
+
+#### 🧗 What Was Attempted (The Journey)
+- **PyTorch Rand Unpack Type Error:**
+  - Running fast elastic deformation triggered:
+    `TypeError: rand(): argument 'size' failed to unpack the object at pos 3 with error "type must be tuple of ints"`
+  - *Root Cause:* Dynamic grid calculation resulted in floating-point grid sizes (e.g., `224 / 64 = 3.5`), which `torch.rand` rejected.
+- **Jupyter Notebook Bloat:**
+  - `AsymPT_Workflow.ipynb` had accumulated 168,000+ lines of cell output metadata and inline widget states over months of iterative runs, causing slow git diffs and notebook rendering lag.
+
+#### 🔧 What Was Changed (The Resolution)
+- **[`AsymPT_Workflow.ipynb`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb)**:
+  - Enforced explicit integer casting in `elastic_deform`:
+    ```python
+    grid_size = int(grid_size)
+    displacement = torch.rand((1, 2, grid_size, grid_size), device=device) * 2.0 - 1.0
+    ```
+  - Sanitized notebook outputs, stripping 168,000+ lines of JSON bloat.
+- **Git Sync & Archival:**
+  - Committed fix in `13d851f`.
+  - Built unified chat archival scripts ([`.gemini/export_all_chats.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/.gemini/export_all_chats.py)) compiling all Copilot and Antigravity chat histories into [`exported_chats/`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/exported_chats/README.md).
+- **Git Commits:** `13d851f`.
+
+---
+
+## 📊 Summary of Major Component Evolution
+
+| Component / Subsystem | Phase 1 Baseline (Feb 2026) | Modern Architecture (Aug 2026) |
+| :--- | :--- | :--- |
+| **Encoder Backbone** | EfficientNet-B3 | EfficientNet-B3 |
+| **Bottleneck Input** | $F_3$ Only ($28\times 28$, $C=136$) | **$F_3 + F_4$ Semantic Gated Context Fusion** |
+| **Decoder Skip Connections** | $F_1, F_2$ ($56\times 56, 112\times 112$) | **$F_1, F_2$ + Direct $112\times 112$ Proj Skip** |
+| **Bottleneck Blocks** | Parallel Axial + Swin Transformer | Parallel Axial + Swin Transformer |
+| **Evaluation Weights** | Raw Epoch Checkpoint Weights | **Exponential Moving Average (EMA $\beta=0.999$)** |
+| **Dataset Loading** | Disk I/O per slice + `scipy.ndimage` | **RAM-Cached In-Memory PyTorch Tensors** |
+| **Elastic Augmentation** | Dense Pixel Gaussian Splines | **Fast Coarse $3\times 3$ Grid Interpolation** |
+| **Loss Objective** | Unweighted Dice + Cross-Entropy | **Class-Weighted Dice + Cross-Entropy** |
+| **Hardware Throughput** | ~40% GPU (CPU bound) | **>95% GPU (~3.5× faster per epoch)** |
+| **Benchmark Dice Score** | 80–82% (estimated baseline) | **87.88% (measured) $\rightarrow$ $\ge 89.0\%$ (target)** |

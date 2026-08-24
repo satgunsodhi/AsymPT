@@ -4,6 +4,8 @@ AsymPT: Loss Functions
 Combined loss functions for medical image segmentation:
 - Dice Loss: Handles class imbalance
 - Cross-Entropy Loss: Pixel-wise classification
+- Focal Loss: Focus on hard examples
+- Boundary Loss: Distance-transform-based boundary awareness
 - Deep Supervision Loss: Multi-scale consistency
 """
 
@@ -135,6 +137,127 @@ class FocalLoss(nn.Module):
             return focal_loss
 
 
+class BoundaryLoss(nn.Module):
+    """
+    Boundary Loss for medical image segmentation.
+    
+    Uses distance transforms from ground truth labels to penalize predictions
+    that are far from the true organ boundaries. This is particularly effective
+    for improving segmentation of organs with complex contours.
+    
+    The loss computes a signed distance transform for each class, then uses
+    the predicted softmax probabilities to weight these distances. Correct 
+    predictions near boundaries contribute low loss, while incorrect predictions
+    far from boundaries are heavily penalized.
+    
+    Reference: Kervadec et al., "Boundary loss for highly unbalanced 
+    segmentation" (MIDL 2019)
+    
+    Args:
+        num_classes: Number of segmentation classes
+        include_background: Whether to include background in boundary loss
+    """
+    
+    def __init__(
+        self,
+        num_classes: int,
+        include_background: bool = False
+    ):
+        super().__init__()
+        self.num_classes = num_classes
+        self.include_background = include_background
+    
+    @torch.no_grad()
+    def _compute_distance_maps(self, target: torch.Tensor) -> torch.Tensor:
+        """
+        Compute distance transform maps for each class in the target.
+        
+        Uses the Euclidean distance transform to create a signed distance map
+        where pixels inside the region have negative values and pixels outside
+        have positive values.
+        
+        Args:
+            target: Ground truth labels [B, H, W]
+            
+        Returns:
+            Distance maps [B, C, H, W]
+        """
+        from scipy.ndimage import distance_transform_edt
+        import numpy as np
+        
+        B, H, W = target.shape
+        dist_maps = torch.zeros(B, self.num_classes, H, W, 
+                                dtype=torch.float32, device=target.device)
+        
+        target_np = target.cpu().numpy()
+        
+        for b in range(B):
+            for c in range(self.num_classes):
+                mask = (target_np[b] == c).astype(np.float64)
+                
+                if mask.sum() == 0:
+                    # No pixels of this class — all positive distance
+                    dist_maps[b, c] = 1.0
+                elif mask.sum() == mask.size:
+                    # All pixels are this class — all negative distance
+                    dist_maps[b, c] = -1.0
+                else:
+                    # Compute signed distance transform
+                    pos_dist = distance_transform_edt(1 - mask)
+                    neg_dist = distance_transform_edt(mask)
+                    
+                    # Signed distance: negative inside, positive outside
+                    signed_dist = pos_dist - neg_dist
+                    
+                    # Normalize to [-1, 1] range for stability
+                    max_val = max(pos_dist.max(), neg_dist.max(), 1e-8)
+                    signed_dist = signed_dist / max_val
+                    
+                    dist_maps[b, c] = torch.from_numpy(signed_dist).float()
+        
+        return dist_maps
+    
+    def forward(
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        Compute boundary loss.
+        
+        Args:
+            pred: Predicted logits [B, C, H, W]
+            target: Ground truth labels [B, H, W]
+            
+        Returns:
+            Boundary loss value
+        """
+        # Get softmax probabilities
+        pred_soft = F.softmax(pred, dim=1)
+        
+        # Compute distance maps
+        dist_maps = self._compute_distance_maps(target)
+        
+        # Boundary loss: sum of (softmax * signed_distance) per class
+        start_class = 0 if self.include_background else 1
+        
+        boundary_loss = torch.tensor(0.0, device=pred.device)
+        num_classes_used = 0
+        
+        for c in range(start_class, self.num_classes):
+            # Multiply predicted probability by signed distance
+            # Correct predictions (high prob where distance is negative) → low loss
+            # Incorrect predictions (high prob where distance is positive) → high loss
+            class_loss = (pred_soft[:, c] * dist_maps[:, c]).mean()
+            boundary_loss = boundary_loss + class_loss
+            num_classes_used += 1
+        
+        if num_classes_used > 0:
+            boundary_loss = boundary_loss / num_classes_used
+        
+        return boundary_loss
+
+
 class CombinedLoss(nn.Module):
     """
     Combined loss for medical image segmentation.
@@ -146,7 +269,9 @@ class CombinedLoss(nn.Module):
         dice_weight: Weight for Dice loss
         ce_weight: Weight for Cross-Entropy loss
         focal_weight: Weight for Focal loss (0 to disable)
+        boundary_weight: Weight for Boundary loss (0 to disable)
         class_weights: Optional per-class weights
+        label_smoothing: Label smoothing factor for CE loss
     """
     
     def __init__(
@@ -155,6 +280,7 @@ class CombinedLoss(nn.Module):
         dice_weight: float = 1.0,
         ce_weight: float = 1.0,
         focal_weight: float = 0.0,
+        boundary_weight: float = 0.0,
         class_weights: Optional[torch.Tensor] = None,
         label_smoothing: float = 0.0
     ):
@@ -163,6 +289,7 @@ class CombinedLoss(nn.Module):
         self.dice_weight = dice_weight
         self.ce_weight = ce_weight
         self.focal_weight = focal_weight
+        self.boundary_weight = boundary_weight
         
         self.dice_loss = DiceLoss(num_classes, weight=class_weights)
         self.ce_loss = nn.CrossEntropyLoss(
@@ -171,6 +298,16 @@ class CombinedLoss(nn.Module):
         
         if focal_weight > 0:
             self.focal_loss = FocalLoss()
+        
+        if boundary_weight > 0:
+            self.boundary_loss = BoundaryLoss(num_classes)
+        
+        # For boundary warmup scheduling
+        self._boundary_scale = 1.0
+    
+    def set_boundary_scale(self, scale: float):
+        """Set the boundary loss scale factor (used for warmup scheduling)."""
+        self._boundary_scale = max(0.0, min(1.0, scale))
     
     def forward(
         self, 
@@ -204,6 +341,11 @@ class CombinedLoss(nn.Module):
             focal = self.focal_loss(pred, target)
             losses['focal'] = focal
             total = total + self.focal_weight * focal
+        
+        if self.boundary_weight > 0 and self._boundary_scale > 0:
+            boundary = self.boundary_loss(pred, target)
+            losses['boundary'] = boundary
+            total = total + self.boundary_weight * self._boundary_scale * boundary
         
         losses['total'] = total
         
@@ -276,6 +418,26 @@ class DeepSupervisionLoss(nn.Module):
         return losses
 
 
+def compute_boundary_warmup_scale(epoch: int, warmup_start: int = 0, warmup_end: int = 50) -> float:
+    """
+    Compute linear warmup scale for boundary loss.
+    
+    Args:
+        epoch: Current training epoch (1-indexed)
+        warmup_start: Epoch to start boundary loss (before this, scale=0)
+        warmup_end: Epoch by which boundary loss reaches full weight
+        
+    Returns:
+        Scale factor in [0.0, 1.0]
+    """
+    if epoch < warmup_start:
+        return 0.0
+    elif epoch >= warmup_end:
+        return 1.0
+    else:
+        return (epoch - warmup_start) / max(warmup_end - warmup_start, 1)
+
+
 if __name__ == "__main__":
     # Test loss functions
     print("Testing loss functions...")
@@ -293,12 +455,23 @@ if __name__ == "__main__":
     dice = dice_loss(pred, target)
     print(f"Dice Loss: {dice.item():.4f}")
     
-    # Test Combined Loss
-    combined_loss = CombinedLoss(num_classes)
+    # Test Boundary Loss
+    boundary_loss = BoundaryLoss(num_classes)
+    boundary = boundary_loss(pred, target)
+    print(f"Boundary Loss: {boundary.item():.4f}")
+    
+    # Test Combined Loss (with boundary)
+    combined_loss = CombinedLoss(num_classes, boundary_weight=0.5)
     combined = combined_loss(pred, target)
     print(f"Combined Loss: {combined['total'].item():.4f}")
     print(f"  Dice: {combined['dice'].item():.4f}")
     print(f"  CE: {combined['ce'].item():.4f}")
+    print(f"  Boundary: {combined['boundary'].item():.4f}")
+    
+    # Test warmup schedule
+    for ep in [0, 10, 25, 50, 100]:
+        scale = compute_boundary_warmup_scale(ep, warmup_start=10, warmup_end=60)
+        print(f"  Epoch {ep}: boundary_scale={scale:.3f}")
     
     # Test Deep Supervision Loss
     outputs = {
