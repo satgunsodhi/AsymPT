@@ -184,3 +184,14 @@
 | **Loss Objective** | Unweighted Dice + Cross-Entropy | **Class-Weighted Dice + Cross-Entropy** |
 | **Hardware Throughput** | ~40% GPU (CPU bound) | **>95% GPU (~3.5× faster per epoch)** |
 | **Benchmark Dice Score** | 80–82% (estimated baseline) | **87.88% (measured) $\rightarrow$ $\ge 89.0\%$ (target)** |
+
+---
+
+## 🔬 Research Evaluation Protocol: Strict Prohibition of Test-Time Augmentation (TTA)
+
+> [!IMPORTANT]
+> **Academic Benchmark Standard:** AsymPT is an academic research project comparing pure architecture and loss contributions against published literature (TransUNet, SwinUNETR, nnU-Net, MISSFormer). 
+> 
+> * **Zero TTA Policy:** All validation, testing, and published benchmark metrics must strictly reflect **single-pass, unaugmented inference** (`model(x)`).
+> * **Rationale:** Test-Time Augmentation (TTA / multi-flip / multi-scale averaging) artificially inflates Dice metrics by +0.5–1.0 pp through post-hoc ensemble smoothing, violating fair comparability against standardized single-forward-pass academic benchmarks.
+

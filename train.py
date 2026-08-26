@@ -33,6 +33,7 @@ from datasets import CachedSynapseDataset
 from utils import (
     CombinedLoss, 
     DeepSupervisionLoss,
+    compute_boundary_warmup_scale,
     SegmentationMetrics,
     AverageMeter,
     EMAModel,
@@ -53,8 +54,14 @@ def set_seed(seed: int = 42):
     torch.backends.cudnn.benchmark = True
 
 
-def get_args():
-    """Parse command line arguments."""
+def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
+    """
+    Parse command line arguments, load YAML config, and apply keyword overrides.
+    
+    Args:
+        args_list: Optional list of CLI argument strings (e.g. ['--epochs', '200'])
+        **kwargs: Direct parameter overrides (e.g. epochs=200, lr=1e-4)
+    """
     parser = argparse.ArgumentParser(description='Train AsymPT')
     
     # Data arguments
@@ -62,17 +69,21 @@ def get_args():
                         help='Path to dataset directory')
     parser.add_argument('--config', type=str, default=None,
                         help='Path to config YAML file')
+    parser.add_argument('--img_size', type=int, default=224,
+                        help='Input image resolution')
     
     # Model arguments
     parser.add_argument('--num_classes', type=int, default=9,
                         help='Number of segmentation classes')
     parser.add_argument('--pretrained', action='store_true', default=True,
                         help='Use pretrained encoder')
+    parser.add_argument('--swin_num_blocks', type=int, default=6,
+                        help='Number of Swin Transformer blocks in bottleneck')
     
     # Training arguments
-    parser.add_argument('--epochs', type=int, default=100,
+    parser.add_argument('--epochs', type=int, default=350,
                         help='Number of training epochs')
-    parser.add_argument('--batch_size', type=int, default=8,
+    parser.add_argument('--batch_size', type=int, default=12,
                         help='Batch size')
     parser.add_argument('--lr', type=float, default=3e-4,
                         help='Base learning rate')
@@ -86,16 +97,26 @@ def get_args():
                         help='Dice loss weight')
     parser.add_argument('--ce_weight', type=float, default=1.0,
                         help='Cross-entropy loss weight')
-    parser.add_argument('--focal_weight', type=float, default=0.5,
+    parser.add_argument('--focal_weight', type=float, default=0.3,
                         help='Focal loss weight (0 to disable)')
+    parser.add_argument('--boundary_weight', type=float, default=0.5,
+                        help='Boundary distance-transform loss weight (0 to disable)')
+    parser.add_argument('--boundary_warmup_start', type=int, default=10,
+                        help='Epoch to begin boundary loss warmup')
+    parser.add_argument('--boundary_warmup_end', type=int, default=60,
+                        help='Epoch when boundary loss reaches full weight')
     parser.add_argument('--label_smoothing', type=float, default=0.05,
                         help='Label smoothing for CE loss')
     parser.add_argument('--deep_supervision', action='store_true', default=True,
                         help='Use deep supervision')
+    parser.add_argument('--class_weight_min', type=float, default=0.7,
+                        help='Minimum clamp for class frequency weights')
+    parser.add_argument('--class_weight_max', type=float, default=2.0,
+                        help='Maximum clamp for class frequency weights')
     
     # Training settings
-    parser.add_argument('--num_workers', type=int, default=2,
-                        help='Number of data loading workers (low for cached dataset)')
+    parser.add_argument('--num_workers', type=int, default=4,
+                        help='Number of data loading workers')
     parser.add_argument('--seed', type=int, default=42,
                         help='Random seed')
     parser.add_argument('--amp', action='store_true', default=True,
@@ -104,9 +125,9 @@ def get_args():
                         help='Gradient clipping norm')
     
     # EMA arguments
-    parser.add_argument('--ema_decay', type=float, default=0.9992,
+    parser.add_argument('--ema_decay', type=float, default=0.999,
                         help='EMA decay rate')
-    parser.add_argument('--ema_warmup', type=int, default=100,
+    parser.add_argument('--ema_warmup', type=int, default=200,
                         help='EMA warmup steps (linear ramp)')
     
     # Augmentation arguments
@@ -114,17 +135,22 @@ def get_args():
                         help='Use advanced augmentation (elastic, scale-crop, cutout)')
     
     # LR scheduler arguments
-    parser.add_argument('--lr_T0', type=int, default=50,
+    parser.add_argument('--scheduler', type=str, default='cosine',
+                        choices=['cosine', 'cosine_warm_restarts'],
+                        help='LR scheduler type (cosine or cosine_warm_restarts)')
+    parser.add_argument('--lr_eta_min', type=float, default=1e-5,
+                        help='Minimum learning rate floor for cosine scheduler')
+    parser.add_argument('--lr_T0', type=int, default=30,
                         help='CosineAnnealingWarmRestarts T_0 (initial restart period)')
     parser.add_argument('--lr_Tmult', type=int, default=2,
                         help='CosineAnnealingWarmRestarts T_mult')
-    parser.add_argument('--warmup_epochs', type=int, default=10,
+    parser.add_argument('--warmup_epochs', type=int, default=15,
                         help='Linear warmup epochs')
     
     # Checkpointing
     parser.add_argument('--output_dir', type=str, default='./outputs',
                         help='Output directory')
-    parser.add_argument('--save_freq', type=int, default=10,
+    parser.add_argument('--save_freq', type=int, default=25,
                         help='Save checkpoint every N epochs')
     parser.add_argument('--resume', type=str, default=None,
                         help='Resume from checkpoint')
@@ -133,21 +159,27 @@ def get_args():
     parser.add_argument('--patience', type=int, default=50,
                         help='Early stopping patience')
     
-    args = parser.parse_args()
+    args = parser.parse_args(args=args_list)
     
-    # Load config if provided
-    if args.config is not None:
+    # Override config path if provided in kwargs
+    if 'config' in kwargs and kwargs['config'] is not None:
+        args.config = kwargs['config']
+    
+    # Load config file if provided
+    if args.config is not None and os.path.exists(args.config):
         with open(args.config, 'r') as f:
-            config = yaml.safe_load(f)
+            config = yaml.safe_load(f) or {}
         
-        # Get default values from parser
         defaults = {action.dest: action.default for action in parser._actions if action.dest != 'help'}
         
-        # Override args with config only if arg is still at default value
-        # This allows command line args to take precedence over config file
+        # Apply YAML values (allowing explicit CLI args to retain precedence)
         for key, value in config.items():
-            if hasattr(args, key) and getattr(args, key) == defaults.get(key):
+            if not hasattr(args, key) or getattr(args, key) == defaults.get(key):
                 setattr(args, key, value)
+    
+    # Apply direct programmatic keyword overrides
+    for key, value in kwargs.items():
+        setattr(args, key, value)
     
     return args
 
@@ -163,7 +195,27 @@ class Trainer:
     - TensorBoard logging
     """
     
-    def __init__(self, args):
+    def __init__(self, args=None, **kwargs):
+        """
+        Initialize Trainer.
+        
+        Args:
+            args: Optional argparse.Namespace, dict, or None (loads defaults).
+            **kwargs: Direct hyperparameter overrides (e.g. epochs=200, lr=1e-4).
+        """
+        if args is None:
+            args = get_args(args_list=[], **kwargs)
+        elif isinstance(args, dict):
+            base_args = get_args(args_list=[])
+            for k, v in args.items():
+                setattr(base_args, k, v)
+            for k, v in kwargs.items():
+                setattr(base_args, k, v)
+            args = base_args
+        elif isinstance(args, argparse.Namespace):
+            for k, v in kwargs.items():
+                setattr(args, k, v)
+        
         self.args = args
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
         
@@ -213,14 +265,14 @@ class Trainer:
         
         self.train_dataset = CachedSynapseDataset(
             data_dir=train_dir,
-            img_size=224,
+            img_size=self.args.img_size,
             augment=True,
             use_advanced_augmentation=self.args.advanced_augmentation
         )
         
         self.val_dataset = CachedSynapseDataset(
             data_dir=val_dir,
-            img_size=224,
+            img_size=self.args.img_size,
             augment=False
         )
         
@@ -254,7 +306,9 @@ class Trainer:
         self.model = AsymPT(
             num_classes=self.args.num_classes,
             pretrained=self.args.pretrained,
-            use_deep_supervision=self.args.deep_supervision
+            use_deep_supervision=self.args.deep_supervision,
+            img_size=self.args.img_size,
+            swin_num_blocks=self.args.swin_num_blocks
         )
         
         self.model = self.model.to(self.device)
@@ -288,14 +342,23 @@ class Trainer:
             weight_decay=self.args.weight_decay
         )
         
-        # CosineAnnealingWarmRestarts avoids premature LR decay
-        # T_0=50, T_mult=2 gives restarts at epoch 50, 150, 350...
-        cosine_scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
-            self.optimizer,
-            T_0=self.args.lr_T0,
-            T_mult=self.args.lr_Tmult,
-            eta_min=1e-5
-        )
+        # LR Scheduler: linear warmup -> single-cycle CosineAnnealingLR (default)
+        scheduler_type = getattr(self.args, 'scheduler', 'cosine')
+        eta_min = getattr(self.args, 'lr_eta_min', 1e-5)
+        
+        if scheduler_type == 'cosine':
+            main_scheduler = optim.lr_scheduler.CosineAnnealingLR(
+                self.optimizer,
+                T_max=max(1, self.args.epochs - self.args.warmup_epochs),
+                eta_min=eta_min
+            )
+        else:
+            main_scheduler = optim.lr_scheduler.CosineAnnealingWarmRestarts(
+                self.optimizer,
+                T_0=self.args.lr_T0,
+                T_mult=self.args.lr_Tmult,
+                eta_min=eta_min
+            )
         
         # Linear warmup for the first N epochs
         warmup_scheduler = optim.lr_scheduler.LinearLR(
@@ -307,7 +370,7 @@ class Trainer:
         
         self.scheduler = optim.lr_scheduler.SequentialLR(
             self.optimizer,
-            schedulers=[warmup_scheduler, cosine_scheduler],
+            schedulers=[warmup_scheduler, main_scheduler],
             milestones=[self.args.warmup_epochs]
         )
         
@@ -324,6 +387,7 @@ class Trainer:
             dice_weight=self.args.dice_weight,
             ce_weight=self.args.ce_weight,
             focal_weight=self.args.focal_weight,
+            boundary_weight=self.args.boundary_weight,
             label_smoothing=self.args.label_smoothing,
             class_weights=class_weights
         )
@@ -338,10 +402,10 @@ class Trainer:
     
     def _compute_class_weights(self):
         """
-        Compute inverse-frequency class weights from the training dataset.
+        Compute square-root inverse-frequency class weights from the training dataset.
         
-        Upweights rare classes (small organs) and downweights dominant classes
-        (background). Weights are normalized so their mean is 1.0.
+        Upweights rare classes (small organs like Gallbladder, Pancreas) without heavily
+        penalizing dominant organ volumes (Liver, Spleen). Clamped to [min, max].
         """
         print("  Computing class frequency weights from training data...")
         
@@ -356,18 +420,17 @@ class Trainer:
         total_pixels = class_counts.sum()
         class_freq = class_counts / total_pixels
         
-        # Inverse frequency weighting, clamped to avoid extreme weights
-        # For classes with 0 pixels, use weight of 1.0
+        # Square-root inverse frequency weighting
         weights = torch.ones(num_classes, dtype=torch.float32)
         for c in range(num_classes):
             if class_freq[c] > 0:
-                weights[c] = 1.0 / (class_freq[c] * num_classes)
+                weights[c] = float(torch.sqrt(1.0 / (class_freq[c] * num_classes + 1e-6)))
         
         # Normalize so mean weight = 1.0
         weights = weights / weights.mean()
         
-        # Clamp extreme weights to prevent instability
-        weights = weights.clamp(min=0.3, max=5.0)
+        # Soft clamp to preserve large organs while boosting small organs
+        weights = weights.clamp(min=self.args.class_weight_min, max=self.args.class_weight_max)
         
         print(f"    Class weights: {[f'{w:.2f}' for w in weights.tolist()]}")
         
@@ -445,6 +508,18 @@ class Trainer:
         """Train for one epoch."""
         self.model.train()
         self.train_metrics.reset()
+        
+        # Update boundary loss warmup schedule each epoch
+        if getattr(self.args, 'boundary_weight', 0) > 0:
+            bdy_scale = compute_boundary_warmup_scale(
+                epoch + 1,
+                self.args.boundary_warmup_start,
+                self.args.boundary_warmup_end
+            )
+            if hasattr(self.criterion, 'base_loss'):
+                self.criterion.base_loss.set_boundary_scale(bdy_scale)
+            elif hasattr(self.criterion, 'set_boundary_scale'):
+                self.criterion.set_boundary_scale(bdy_scale)
         
         loss_meter = AverageMeter('loss')
         dice_meter = AverageMeter('dice')
@@ -642,8 +717,19 @@ class Trainer:
         self.writer.close()
 
 
-def main():
-    args = get_args()
+def main(args=None, **kwargs):
+    if args is None:
+        args = get_args(**kwargs)
+    elif isinstance(args, dict):
+        base_args = get_args(args_list=[])
+        for k, v in args.items():
+            setattr(base_args, k, v)
+        for k, v in kwargs.items():
+            setattr(base_args, k, v)
+        args = base_args
+    elif isinstance(args, argparse.Namespace):
+        for k, v in kwargs.items():
+            setattr(args, k, v)
     
     print("\n" + "="*60)
     print("AsymPT: Asymmetric Parallel Transformer for Medical Image Segmentation")

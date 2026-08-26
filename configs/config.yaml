@@ -36,14 +36,15 @@ lr: 0.0003                  # 3e-4 — non-encoder parameter groups
 weight_decay: 0.0001        # 1e-4
 
 # LR Scheduler
-warmup_epochs: 10           # Linear ramp from 1% → 100% of lr over first 10 epochs
-# After warmup: CosineAnnealingLR with eta_min=1e-6
+warmup_epochs: 15           # Linear ramp from 1% → 100% of lr over first 15 epochs
+lr_eta_min: 0.00001         # 1e-5 floor prevents low-LR stagnation and overfitting
 
 # Loss weights
 dice_weight: 1.5            # Higher Dice weighting improves per-class Dice directly
 ce_weight: 1.0
-label_smoothing: 0.0        # Set > 0 (e.g. 0.05) to reduce train-val gap
-focal_weight: 0.0           # Set > 0 to activate FocalLoss for hard negatives
+label_smoothing: 0.05       # Label smoothing for CE loss
+focal_weight: 0.3           # Focal loss weight
+boundary_weight: 0.5        # Boundary distance-transform loss
 deep_supervision: true      # Deep-supervision weights: 1.0 / 0.4 / 0.2
 
 # Training settings
