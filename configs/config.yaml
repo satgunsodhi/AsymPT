@@ -2,7 +2,7 @@
 # Training configuration for Synapse Multi-Organ Segmentation
 #
 # NOTE: These values reflect the best hyperparameters found during the
-# latest stable run (2026-05-13, Val Dice 87.88%, epoch 169/219, Tesla T4).
+# latest stable run (v6 protocol, Val Mean Dice 88.44%, epoch 128/178, Tesla T4).
 # CLI flags always take precedence over this file.
 
 # ===================
@@ -18,18 +18,19 @@ img_size: 224
 pretrained: true
 encoder_lr_scale: 0.1
 
-# Model architecture (AsymPT defaults)
+# Model architecture (AsymPT v6 defaults)
 hybrid_out_channels: 128
 bottleneck_channels: 256
+swin_num_blocks: 6
 decoder_channels: [256, 128, 64, 32]
 dropout_rate: 0.1
 
 # ===================
 # Training Configuration
 # ===================
-epochs: 400                 # Stable run stopped at 219 (early stopping, patience=50)
+epochs: 350                 # Full single-cycle cosine budget (early stopped at 178)
 batch_size: 12              # Maximises single-GPU (T4) throughput; use 8 for <16 GB VRAM
-num_workers: 8
+num_workers: 4
 
 # Optimizer (AdamW)
 lr: 0.0003                  # 3e-4 — non-encoder parameter groups
@@ -45,7 +46,17 @@ ce_weight: 1.0
 label_smoothing: 0.05       # Label smoothing for CE loss
 focal_weight: 0.3           # Focal loss weight
 boundary_weight: 0.5        # Boundary distance-transform loss
+boundary_warmup_start: 10   # Epoch to begin boundary loss warmup
+boundary_warmup_end: 60     # Epoch when boundary loss reaches full weight
 deep_supervision: true      # Deep-supervision weights: 1.0 / 0.4 / 0.2
+
+# Class weighting
+class_weight_min: 0.7       # Soft clamp lower bound for square-root frequency weights
+class_weight_max: 2.0       # Soft clamp upper bound for square-root frequency weights
+
+# EMA settings
+ema_decay: 0.999            # Shadow parameter decay rate
+ema_warmup: 200             # Warmup iterations for EMA
 
 # Training settings
 seed: 42
@@ -65,8 +76,7 @@ output_dir: "./outputs"
 save_freq: 25               # Save periodic checkpoint every N epochs
 
 # Early stopping
-patience: 50                # Large patience needed — Dice improvement often plateaus
-                            # for 30+ epochs before recovering
+patience: 50                # Early stopping patience
 
 # ===================
 # Evaluation

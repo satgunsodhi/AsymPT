@@ -11,7 +11,7 @@ Standard vision transformers apply self-attention globally or uniformly across a
 **AsymPT** resolves this through **Asymmetric Parallelism**:
 - **High Resolutions ($224\times 224 \to 56\times 56$):** Pure CNN feature extraction via an ImageNet-pretrained [EfficientNet-B3](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/encoder.py#L21-L109) backbone.
 - **Intermediate Resolution ($28\times 28$):** A [Parallel Hybrid Block](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/parallel_hybrid_block.py#L229-L318) executing parallel CNN and Swin Transformer pathways with adaptive channel-wise [Gated Fusion](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/parallel_hybrid_block.py#L172-L227).
-- **Bottleneck Resolution ($14\times 14$):** A pure [Dual-Swin Transformer Block](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L17-L140) for global context modeling ($HW=196$ tokens) with a [Global Context Vector (GCV)](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L88-L94).
+- **Bottleneck Resolution ($14\times 14$):** A pure [Dual-Swin Transformer Block](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L17-L140) (6 blocks in v6) for global context modeling ($HW=196$ tokens) with a [Global Context Vector (GCV)](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L88-L94).
 - **Decoder:** An attention-gated multi-scale U-Net decoder ([`AFNetDecoder`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py#L227-L392)) with direct high-resolution skips ($112\times 112$) and Deep Supervision auxiliary heads.
 
 ---
@@ -51,7 +51,7 @@ Standard vision transformers apply self-attention globally or uniformly across a
                              │     ┌────▼────┐ ┌───▼─────────────┐
                              │     │ Parallel│ │ Dual Swin       │
                              │     │ Hybrid  │ │ Transformer     │
-                             │     │ (28×28) │ │ Bottleneck      │
+                             │     │ (28×28) │ │ Bottleneck (6b) │
                              │     └────┬────┘ └───┬─────────────┘
                              │          │          │
                              │          │          ├──────────────────────┐
@@ -127,7 +127,7 @@ Standard vision transformers apply self-attention globally or uniformly across a
 
 ### 3.4 Dual-Swin Bottleneck & FiLM Conditioning: [`DualSwinBlock`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L17-L140)
 - **Source:** [`models/dual_swin_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py)
-- **Resolution:** $14\times 14$, $C=256$, `num_heads=8`, `window_size=7`, `num_blocks=4` (expandable to 6) ([`models/dual_swin_block.py:L40-L85`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L40-L85)).
+- **Resolution:** $14\times 14$, $C=256$, `num_heads=8`, `window_size=7`, `num_blocks=6` (v6 configuration; [`models/dual_swin_block.py:L40-L85`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L40-L85)).
 - **Global Context Vector (GCV):** $\text{GCV} = \text{GELU}(\text{LN}(\mathbf{W}_g \cdot \text{GAP}(F_{\text{bottleneck}}))) \in \mathbb{R}^{B \times 256}$ ([`models/dual_swin_block.py:L88-L94`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L88-L94)).
 - **FiLM Injection ([`GlobalContextInjector`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py#L142-L219)):**
   $$\boldsymbol{\gamma} = \sigma(\mathbf{W}_\gamma \cdot \text{GCV}), \quad \boldsymbol{\beta} = \tanh(\mathbf{W}_\beta \cdot \text{GCV})$$
@@ -145,14 +145,15 @@ Standard vision transformers apply self-attention globally or uniformly across a
 
 ---
 
-## 4. Parameter and Dimension Reference Table
+## 4. Parameter and Dimension Reference Table (v6 Configuration)
+
+Measured from the active model in [`AsymPT_Workflow.ipynb: Cell 6`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb):
 
 | Module Stage | Sub-component | Input Resolution | Channels In $\to$ Out | Parameter Count |
 | :--- | :--- | :--- | :--- | :--- |
-| **Encoder** | EfficientNet-B3 Backbone | $224\times 224$ | $3 \to (32, 48, 136, 384)$ | $\approx 10.7\text{M}$ |
-| **Projections** | $1\times 1$ Conv-BN-SiLU | Multi-scale | $F_1: 32 \to 64$, $F_2: 48 \to 128$, $F_3: 136 \to 256$, $F_4: 384 \to 256$ | $\approx 0.15\text{M}$ |
-| **Context Fusion** | $F_4 \to F_3$ Gated Add | $7\times 7 \to 14\times 14$ | $256 \to 256$ | $\approx 0.65\text{M}$ |
-| **Parallel Hybrid** | CNN + Swin + Gate | $28\times 28$ | $128 \to 128$ | $\approx 1.2\text{M}$ |
-| **Dual Swin** | Swin Bottleneck + GCV | $14\times 14$ | $256 \to 256$ | $\approx 3.1\text{M}$ |
-| **Decoder** | AFNetDecoder + Skips | $14\to 28\to 56\to 112\to 224$ | $[256, 128, 64, 32] \to 9$ | $\approx 1.9\text{M}$ |
-| **Total Model** | **AsymPT Master Network** | $224\times 224$ | $3 \to 9$ | $\mathbf{\approx 17.7\text{M} - 20\text{M}}$ |
+| **Encoder** | EfficientNet-B3 Backbone | $224\times 224$ | $3 \to (32, 48, 136, 384)$ | **10,103,336** |
+| **Parallel Hybrid Block** | CNN + Swin + Gated Fusion | $28\times 28$ | $128 \to 128$ | **500,200** |
+| **Dual Swin Bottleneck** | 6 Swin Blocks + GCV Generator | $14\times 14$ | $256 \to 256$ | **3,231,776** |
+| **Decoder** | AFNetDecoder + Attention Skips | $14\to 28\to 56\to 112\to 224$ | $[256, 128, 64, 32] \to 9$ | **3,697,745** |
+| **Projections & Context Fusion** | $1\times 1$ Projections, $F_4 \to F_3$ Gated Add, $112\times 112$ Skip | Multi-scale | Diverse | **1,014,464** |
+| **Total Model** | **AsymPT Master Network** | $224\times 224$ | $3 \to 9$ | $\mathbf{18,547,521}$ |

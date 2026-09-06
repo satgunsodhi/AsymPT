@@ -1,9 +1,9 @@
 # 🛠️ AsymPT: Chronological Engineering & Technical Development Diary
 
 **Project:** AsymPT (*Asymmetric Parallel Transformer for Multi-Organ Medical Image Segmentation*)  
-**Primary Dataset:** Synapse Multi-Organ Abdominal CT (8 Target Organs)  
+**Primary Dataset:** Synapse Multi-Organ Abdominal CT (8 Target Organs, 9 Classes)  
 **Hardware Baseline:** Single NVIDIA Tesla T4 GPU (16 GB VRAM) / Kaggle & Colab Cloud Compute  
-**Target Milestone:** Surpass State-of-the-Art ($\ge 89.0\%$ Mean Dice) with an efficient $\approx 17.7\text{M}$ parameter footprint.
+**Target Milestone:** Surpass State-of-the-Art ($\ge 89.0\%$ Mean Dice) with an efficient $\approx 18.5\text{M}$ parameter footprint.
 
 ---
 
@@ -23,7 +23,7 @@
 
 #### 🔧 What Was Changed (The Resolution)
 - **[`models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py)**: Implemented the master `AsymPT` architecture. Configured `EfficientNet-B3` encoder to extract multi-scale feature maps:
-  $$\mathcal{F} = \{F_1 \in \mathbb{R}^{40 \times 112 \times 112}, F_2 \in \mathbb{R}^{48 \times 56 \times 56}, F_3 \in \mathbb{R}^{136 \times 28 \times 28}, F_4 \in \mathbb{R}^{384 \times 14 \times 14}\}$$
+  $$\mathcal{F} = \{F_1 \in \mathbb{R}^{40 \times 112 \times 112}, F_2 \in \mathbb{R}^{48 \times 28 \times 28}, F_3 \in \mathbb{R}^{136 \times 14 \times 14}, F_4 \in \mathbb{R}^{384 \times 14 \times 14}\}$$
 - **[`models/parallel_hybrid_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/parallel_hybrid_block.py)** & **[`models/dual_swin_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py)**: Constructed the parallel bottleneck containing dual pathways:
   1. *Axial Multi-Head Self-Attention* (factorized row/column attention for continuous anatomical edges).
   2. *Dual Swin Transformer Blocks* (shifted-window self-attention with relative position bias).
@@ -130,7 +130,7 @@
   - **$F_4$ Context Fusion:** Fused deepest $14\times 14$ ($C=384$) semantic encoder features into $F_3$ ($28\times 28$) via $1\times 1$ conv and bilinear upsampling before feeding the Parallel Hybrid Block:
     $$F_3^{\text{fused}} = F_3 + \sigma(W_{\text{gate}}[F_3, \text{Up}(F_4)]) \odot \text{Conv}_{1\times 1}(\text{Up}(F_4))$$
 - **[`models/decoder.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py)**:
-  - **$112\times 112$ High-Resolution Direct Skip:** Added a $1\times 1$ projected skip connection from $F_1$ directly into the final decoder stage to recover fine micro-boundary spatial gradients (crucial for Pancreas and Gallbladder).
+  - **$112\times 112$ High-Resolution Direct Skip:** Added a $1\times 1$ projected skip connection from $F_1$ directly into the final decoder stage to recover fine micro-boundary spatial gradients.
 - **[`train.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/train.py)** & **[`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)**:
   - Added **Exponential Moving Average (EMA)** shadow weights ($\beta=0.999$) tracking model parameters:
     $$\theta_{\text{EMA}}^{(t)} = \beta \theta_{\text{EMA}}^{(t-1)} + (1 - \beta) \theta_{\text{model}}^{(t)}$$
@@ -141,10 +141,10 @@
 
 ---
 
-### August 19, 2026: Phase 6 — Type Cast Fixes, Notebook Sanitization & Complete Archival Synthesis
+### August 19, 2026: Phase 6 — Type Cast Fixes, Notebook Sanitization & Archival
 
 #### 📅 Date & Phase
-- **Timeframe:** August 19, 2026 *(Present)*
+- **Timeframe:** August 19, 2026
 - **Objective:** Resolve PyTorch integer dimension unpack errors in fast deformation, purge large legacy metadata bloat from workflow notebooks, and establish a permanent multi-assistant archive.
 
 #### 🧗 What Was Attempted (The Journey)
@@ -165,25 +165,58 @@
   - Sanitized notebook outputs, stripping 168,000+ lines of JSON bloat.
 - **Git Sync & Archival:**
   - Committed fix in `13d851f`.
-  - Built unified chat archival scripts ([`.gemini/export_all_chats.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/.gemini/export_all_chats.py)) compiling all Copilot and Antigravity chat histories into [`exported_chats/`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/exported_chats/README.md).
+  - Built unified chat archival scripts compiling all Copilot and Antigravity chat histories.
 - **Git Commits:** `13d851f`.
+
+---
+
+### August 26 – August 27, 2026: Phase 7 — v6 Protocol Execution, Boundary Loss Warmup, and the 88.44% Dice Milestone
+
+#### 📅 Date & Phase
+- **Timeframe:** August 26 – August 27, 2026 *(Latest Run Execution)*
+- **Objective:** Deploy the full v6 training protocol to address the v5 regression (86.18%), eliminate learning rate warm-restart instability, balance class frequency weighting across both large and small organs, and achieve the new **88.44% Mean Dice** benchmark on Kaggle Tesla T4.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Diagnosing the v5 Regression (86.18% vs v3 87.88%):**
+  - *Root Cause 1 (Harsh Class Weighting):* In v5, linear inverse frequency weighting over-penalized Liver and Spleen (weights dropped to 0.3x), causing Liver Dice to collapse from 95.8% to 83.5%.
+  - *Root Cause 2 (Cosine Restart Shocks):* `CosineAnnealingWarmRestarts` ($T_0=30, T_{\text{mult}}=2$) caused sudden learning rate jumps that destabilized converged optimizer momentum, followed by long 120-epoch low-LR tails where the model stagnated.
+  - *Root Cause 3 (Low LR Floor Overfitting):* A minimum floor of $\eta_{\text{min}}=10^{-6}$ caused the network to overfit the training set ($>97\%$ train Dice) with zero validation improvement.
+
+#### 🔧 What Was Changed (The Resolution)
+- **Single-Cycle Cosine Annealing with $\eta_{\text{min}}=1\times 10^{-5}$ Floor:**
+  - Replaced warm restarts with a clean 15-epoch linear warmup followed by a monotonic single-cycle `CosineAnnealingLR` down to $\eta_{\text{min}}=1\times 10^{-5}$ ([`train.py:L350-L375`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/train.py#L350-L375)).
+- **Soft Square-Root Inverse Frequency Weighting:**
+  - Replaced linear frequency weighting with soft square-root weighting: $w_c = \sqrt{1 / (f_c \cdot K)}$, clamped safely to $[0.7, 2.0]$ ([`train.py:L403-L438`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/train.py#L403-L438)). Preserved Liver and Spleen while retaining strong penalties for Gallbladder and Aorta.
+- **Dynamic Boundary Loss Linear Warmup ($w=0.5$):**
+  - Integrated distance-transform Boundary Loss ramped linearly from epoch 10 to epoch 60 ([`train.py:L513-L523`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/train.py#L513-L523)).
+- **Deeper Swin Bottleneck:**
+  - Expanded the bottleneck to 6 Swin Transformer blocks (`swin_num_blocks=6`, ~18.5M parameters total).
+- **Benchmark Execution Outcome in [`AsymPT_Workflow.ipynb`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb):**
+  - Checkpoint `best_model_epoch_128.pth` achieved **88.44% Mean Dice** (evaluated on 1,568 validation slices, early stopped at epoch 178 / 350).
+  - *Measured Per-Class Validation Results (Cell 24):*
+    $$\text{R. Kidney: } 92.06\% \quad \text{Gallbladder: } 90.35\% \quad \text{L. Kidney: } 89.95\% \quad \text{Stomach: } 88.91\%$$
+    $$\text{Esophagus: } 88.11\% \quad \text{Spleen: } 87.18\% \quad \text{Aorta: } 85.61\% \quad \text{Liver: } 85.32\%$$
+    $$\textbf{Mean Dice (Excl. Background): } \mathbf{88.44\%} \quad (\text{Background: } 99.51\%)$$
+- **Git Commits:** `0d19a3e`, `78f7f31`.
 
 ---
 
 ## 📊 Summary of Major Component Evolution
 
-| Component / Subsystem | Phase 1 Baseline (Feb 2026) | Modern Architecture (Aug 2026) |
-| :--- | :--- | :--- |
-| **Encoder Backbone** | EfficientNet-B3 | EfficientNet-B3 |
-| **Bottleneck Input** | $F_3$ Only ($28\times 28$, $C=136$) | **$F_3 + F_4$ Semantic Gated Context Fusion** |
-| **Decoder Skip Connections** | $F_1, F_2$ ($56\times 56, 112\times 112$) | **$F_1, F_2$ + Direct $112\times 112$ Proj Skip** |
-| **Bottleneck Blocks** | Parallel Axial + Swin Transformer | Parallel Axial + Swin Transformer |
-| **Evaluation Weights** | Raw Epoch Checkpoint Weights | **Exponential Moving Average (EMA $\beta=0.999$)** |
-| **Dataset Loading** | Disk I/O per slice + `scipy.ndimage` | **RAM-Cached In-Memory PyTorch Tensors** |
-| **Elastic Augmentation** | Dense Pixel Gaussian Splines | **Fast Coarse $3\times 3$ Grid Interpolation** |
-| **Loss Objective** | Unweighted Dice + Cross-Entropy | **Class-Weighted Dice + Cross-Entropy** |
-| **Hardware Throughput** | ~40% GPU (CPU bound) | **>95% GPU (~3.5× faster per epoch)** |
-| **Benchmark Dice Score** | 80–82% (estimated baseline) | **87.88% (measured) $\rightarrow$ $\ge 89.0\%$ (target)** |
+| Component / Subsystem | Phase 1 Baseline (Feb 2026) | v3 Run (May 2026) | v6 Modern Architecture (Aug 2026) |
+| :--- | :--- | :--- | :--- |
+| **Encoder Backbone** | EfficientNet-B3 | EfficientNet-B3 | EfficientNet-B3 (`encoder_lr_scale=0.1`) |
+| **Bottleneck Input** | $F_3$ Only ($28\times 28$, $C=136$) | $F_3$ Only ($14\times 14$, $C=256$) | **$F_3 + F_4$ Semantic Gated Context Fusion** |
+| **Bottleneck Depth** | 4 Swin Blocks | 4 Swin Blocks | **6 Swin Blocks ($14\times 14$, 8 heads, $W=7$)** |
+| **Decoder Skip Connections** | $F_1, F_2$ ($56\times 56, 112\times 112$) | $F_1, F_2$ | **$F_1, F_2$ + Direct $112\times 112$ Projected Skip** |
+| **Evaluation Weights** | Raw Epoch Weights | Raw Epoch Weights | **Exponential Moving Average (EMA $\beta=0.999$)** |
+| **Dataset Loading** | Disk I/O per slice + `scipy` | Disk I/O per slice | **RAM-Cached In-Memory PyTorch Tensors** |
+| **Elastic Augmentation** | None | Dense Gaussian Splines | **Fast Coarse $6\times 6$ Grid Interpolation** |
+| **Loss Objective** | Unweighted Dice + CE | Dice (1.5) + CE (1.0) | **Dice (1.5) + CE (1.0) + Focal (0.3) + Boundary (0.5)** |
+| **Class Weighting** | None | None | **Soft Square-Root Frequency Clamped $[0.7, 2.0]$** |
+| **LR Scheduler** | Cosine Annealing | Cosine Annealing | **15ep Linear Warmup $\to$ Single-Cycle Cosine ($\eta_{\text{min}}=1\text{e-}5$)** |
+| **Hardware Throughput** | ~40% GPU (CPU bound) | ~40% GPU | **>95% GPU (~3.5× faster per epoch)** |
+| **Benchmark Dice Score** | 80–82% (estimated) | 87.88% (measured) | **88.44% (measured) $\rightarrow \ge 89.0\%$ (target)** |
 
 ---
 
@@ -194,4 +227,3 @@
 > 
 > * **Zero TTA Policy:** All validation, testing, and published benchmark metrics must strictly reflect **single-pass, unaugmented inference** (`model(x)`).
 > * **Rationale:** Test-Time Augmentation (TTA / multi-flip / multi-scale averaging) artificially inflates Dice metrics by +0.5–1.0 pp through post-hoc ensemble smoothing, violating fair comparability against standardized single-forward-pass academic benchmarks.
-

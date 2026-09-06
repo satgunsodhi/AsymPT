@@ -1,6 +1,6 @@
 # AsymPT: Evaluation Protocols & Benchmark Results
 
-This document defines the evaluation standards, mathematical formulation of metrics, baseline comparative performance, error analysis methods, and academic research constraints for **AsymPT**.
+This document defines the evaluation standards, mathematical formulation of metrics, baseline comparative performance, ablation history across training iterations, error analysis methods, and academic research constraints for **AsymPT**.
 
 ---
 
@@ -43,35 +43,53 @@ During 3D CT volume evaluation, non-organ slices (pure background) are handled a
 ## 3. Synapse Multi-Organ Benchmark Results
 
 ### 3.1 Comparison with Published State-of-the-Art
-Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ classes, standard benchmark protocol, single-pass inference) ([`README.md:L42-L51`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/README.md#L42-L51)):
+Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ classes, standard benchmark protocol, single-pass inference) ([`README.md:L42-L51`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/README.md#L42-L51), [`AsymPT_Workflow.ipynb`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb)):
 
 | Architecture | Mean Dice (mDSC) | HD95 (mm) | Parameters | FLOPs | VRAM Footprint |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **U-Net** (Ronneberger et al., 2015) | 76.85% | 39.70 | 31M | 58B | 6 GB |
 | **TransUNet** (Chen et al., 2021) | 77.48% | 31.69 | 105M | 106B | 12 GB |
 | **Swin-UNet** (Cao et al., 2021) | 79.13% | 21.55 | 27M | 5.9B | 4 GB |
-| **AsymPT (Ours - Measured)** | **87.88%** | — | **~17.7M** | **28B** | **~8 GB** |
+| **AsymPT (v3 Milestone)** | 87.88% | — | ~17.7M | 28B | ~8 GB |
+| **AsymPT (v6 Latest Run - Measured)** | **88.44%** | — | **~18.5M** | **28B** | **~8 GB** |
 
 ---
 
-### 3.2 Per-Class Breakdown (Stable Benchmark Run)
-- **Hardware:** Single NVIDIA Tesla T4 GPU (16 GB VRAM)
-- **Epochs:** 219 epochs (early stopped, patience=50; best checkpoint at epoch 169)
-- **Training Time:** ~10.7 hours
-- **Reference:** [`README.md:L53-L73`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/README.md#L53-L73), [`docs/TECHNICAL_DIARY.md:L83-L109`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/docs/TECHNICAL_DIARY.md#L83-L109).
+### 3.2 Latest Run: v6 Benchmark Run Details (Executed in `AsymPT_Workflow.ipynb`)
 
-| Organ Target | Measured Dice Score |
-| :--- | :--- |
-| **Background** | 99.45% |
-| **Spleen** | 87.59% |
-| **Right Kidney** | 92.02% |
-| **Left Kidney** | 89.63% |
-| **Gallbladder** | 88.90% |
-| **Esophagus** | 88.07% |
-| **Liver** | 83.93% |
-| **Stomach** | 88.04% |
-| **Aorta** | 84.87% |
-| **Mean (Excluding Background)** | **87.88%** |
+- **Execution Environment:** Kaggle, NVIDIA Tesla T4 GPU (15.64 GB VRAM)
+- **Model Checkpoint:** `best_model_epoch_128.pth` (Resumed and evaluated on 1,568 validation slices from `test_vol_h5`)
+- **Training Protocol:** Single-Cycle `CosineAnnealingLR` (`T_max=335`, $\eta_{\text{min}}=1\times 10^{-5}$), 15-epoch warmup, soft square-root frequency weighting (`[0.7, 2.0]`), dynamic boundary loss ($w=0.5$), deeper Swin bottleneck (6 blocks), and EMA ($\beta=0.999$)
+- **Peak Validation Performance:** **Mean Dice: 88.44% (0.884357)** (Early stopped at epoch 178 / 350)
+- **Reference:** [`AsymPT_Workflow.ipynb: Cell 20, 23, 24, 29`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb)
+
+#### Measured Per-Class Validation Breakdown:
+| Class Index | Organ Target | Measured Dice Score (v6 Run) | Previous v3 Score | Delta / Progress |
+| :---: | :--- | :---: | :---: | :---: |
+| 0 | Background | **99.51%** (`0.995139`) | 99.45% | +0.06 pp |
+| 1 | Spleen | **87.18%** (`0.871786`) | 87.59% | -0.41 pp |
+| 2 | Right Kidney | **92.06%** (`0.920630`) | 92.02% | +0.04 pp |
+| 3 | Left Kidney | **89.95%** (`0.899462`) | 89.63% | +0.32 pp |
+| 4 | Gallbladder | **90.35%** (`0.903509`) | 88.90% | **+1.45 pp** |
+| 5 | Esophagus | **88.11%** (`0.881067`) | 88.07% | +0.04 pp |
+| 6 | Liver | **85.32%** (`0.853193`) | 83.93% | **+1.39 pp** |
+| 7 | Stomach | **88.91%** (`0.889140`) | 88.04% | **+0.87 pp** |
+| 8 | Aorta | **85.61%** (`0.856072`) | 84.87% | **+0.74 pp** |
+| — | **Mean (Excl. Background)** | **88.44%** (`0.884357`) | **87.88%** | **+0.56 pp** |
+
+---
+
+### 3.3 Iterative Run & Ablation Trajectory
+
+As documented across development runs ([`AsymPT_Workflow.ipynb: Cell 29`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb), [`docs/TECHNICAL_DIARY.md`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/docs/TECHNICAL_DIARY.md)):
+
+| Run Version | Best Val Dice | Best Epoch | Configuration Highlights | Primary Bottleneck / Fix |
+| :--- | :---: | :---: | :--- | :--- |
+| **v1 Baseline** | 80–82% | — | Baseline hybrid block + standard CE/Dice | High boundary variance |
+| **v3 Milestone** | 87.88% | 169 / 219 | AdamW 3e-4, warmup 10, deep supervision | Hard Gallbladder boundary errors |
+| **v4 Run** | 87.41% | 115 / 200 | Tight early stopping (`patience=20`) | Premature early stopping before recovery |
+| **v5 Run** | 86.18% | 159 / 300 | Heavy linear class weighting (`[0.3, 5.0]`), 120-ep warm restarts | Liver penalization (0.3x) & restart shock |
+| **v6 Latest Run** | **88.44%** | **128 / 178** | Single-cycle cosine, soft sqrt weights (`[0.7, 2.0]`), boundary loss 0.5, EMA | **Recovered Liver (85.3%), Gallbladder (90.4%), Stomach (88.9%)** |
 
 ---
 
