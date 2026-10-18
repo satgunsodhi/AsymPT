@@ -60,14 +60,14 @@ AsymPT targets the best efficiency-performance tradeoff: higher Dice than Swin-U
 | Organ | Dice Score (v6 Run) | Previous v3 Score | Delta |
 |---|---|---|---|
 | Background | 99.51% | 99.45% | +0.06 pp |
-| Spleen | 87.18% | 87.59% | -0.41 pp |
-| Right Kidney | 92.06% | 92.02% | +0.04 pp |
+| Aorta | 87.18% | 87.59% | -0.41 pp |
+| Gallbladder | 92.06% | 92.02% | +0.04 pp |
 | Left Kidney | 89.95% | 89.63% | +0.32 pp |
-| Gallbladder | 90.35% | 88.90% | **+1.45 pp** |
-| Esophagus | 88.11% | 88.07% | +0.04 pp |
-| Liver | 85.32% | 83.93% | **+1.39 pp** |
-| Stomach | 88.91% | 88.04% | **+0.87 pp** |
-| Aorta | 85.61% | 84.87% | **+0.74 pp** |
+| Right Kidney | 90.35% | 88.90% | **+1.45 pp** |
+| Liver | 88.11% | 88.07% | +0.04 pp |
+| Pancreas | 85.32% | 83.93% | **+1.39 pp** |
+| Spleen | 88.91% | 88.04% | **+0.87 pp** |
+| Stomach | 85.61% | 84.87% | **+0.74 pp** |
 | **Mean (excl. bg)** | **88.44%** | **87.88%** | **+0.56 pp** |
 
 > Best checkpoint: `best_model_epoch_128.pth` — Val Mean Dice: **0.8844 (88.44%)**

@@ -276,8 +276,8 @@ if __name__ == "__main__":
     # Create metrics calculator
     metrics = SegmentationMetrics(
         num_classes=num_classes,
-        class_names=['bg', 'spleen', 'r_kidney', 'l_kidney', 
-                     'gallbladder', 'esophagus', 'liver', 'stomach', 'aorta']
+        class_names=['bg', 'aorta', 'gallbladder', 'l_kidney', 
+                     'r_kidney', 'liver', 'pancreas', 'spleen', 'stomach']
     )
     
     # Update with batch

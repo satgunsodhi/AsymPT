@@ -18,17 +18,17 @@ from typing import Dict, List, Optional, Tuple, Union
 import os
 
 
-# Define colormap for Synapse classes
+# Define colormap for Synapse classes (TransUNet 8-organ standard benchmark)
 SYNAPSE_COLORS = [
     [0, 0, 0],          # 0: Background - Black
-    [255, 0, 0],        # 1: Spleen - Red
-    [0, 255, 0],        # 2: Right Kidney - Green
+    [255, 0, 0],        # 1: Aorta - Red
+    [0, 255, 0],        # 2: Gallbladder - Green
     [0, 0, 255],        # 3: Left Kidney - Blue
-    [255, 255, 0],      # 4: Gallbladder - Yellow
-    [255, 0, 255],      # 5: Esophagus - Magenta
-    [0, 255, 255],      # 6: Liver - Cyan
-    [255, 128, 0],      # 7: Stomach - Orange
-    [128, 0, 255],      # 8: Aorta - Purple
+    [255, 255, 0],      # 4: Right Kidney - Yellow
+    [255, 0, 255],      # 5: Liver - Magenta
+    [0, 255, 255],      # 6: Pancreas - Cyan
+    [255, 128, 0],      # 7: Spleen - Orange
+    [128, 0, 255],      # 8: Stomach - Purple
 ]
 
 
@@ -363,8 +363,8 @@ def visualize_predictions_grid(
         matplotlib Figure if show=False
     """
     if class_names is None:
-        class_names = ['BG', 'Spleen', 'R.Kid', 'L.Kid', 'Gallbl',
-                       'Esoph', 'Liver', 'Stomach', 'Aorta']
+        class_names = ['BG', 'Aorta', 'Gallbl', 'L.Kid', 'R.Kid',
+                       'Liver', 'Pancreas', 'Spleen', 'Stomach']
     
     # Convert to numpy
     if isinstance(images, torch.Tensor):
@@ -489,8 +489,8 @@ if __name__ == "__main__":
     pred = torch.randint(0, 9, (224, 224))
     target = torch.randint(0, 9, (224, 224))
     
-    class_names = ['BG', 'Spleen', 'R.Kid', 'L.Kid', 'Gallbl', 
-                   'Esoph', 'Liver', 'Stomach', 'Aorta']
+    class_names = ['BG', 'Aorta', 'Gallbl', 'L.Kid', 'R.Kid', 
+                   'Liver', 'Pancreas', 'Spleen', 'Stomach']
     
     # Test segmentation visualization
     print("Testing segmentation visualization...")

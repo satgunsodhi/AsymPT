@@ -194,8 +194,8 @@
 - **Benchmark Execution Outcome in [`AsymPT_Workflow.ipynb`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb):**
   - Checkpoint `best_model_epoch_128.pth` achieved **88.44% Mean Dice** (evaluated on 1,568 validation slices, early stopped at epoch 178 / 350).
   - *Measured Per-Class Validation Results (Cell 24):*
-    $$\text{R. Kidney: } 92.06\% \quad \text{Gallbladder: } 90.35\% \quad \text{L. Kidney: } 89.95\% \quad \text{Stomach: } 88.91\%$$
-    $$\text{Esophagus: } 88.11\% \quad \text{Spleen: } 87.18\% \quad \text{Aorta: } 85.61\% \quad \text{Liver: } 85.32\%$$
+    $$\text{Gallbladder: } 92.06\% \quad \text{R. Kidney: } 90.35\% \quad \text{L. Kidney: } 89.95\% \quad \text{Spleen: } 88.91\%$$
+    $$\text{Liver: } 88.11\% \quad \text{Aorta: } 87.18\% \quad \text{Stomach: } 85.61\% \quad \text{Pancreas: } 85.32\%$$
     $$\textbf{Mean Dice (Excl. Background): } \mathbf{88.44\%} \quad (\text{Background: } 99.51\%)$$
 - **Git Commits:** `0d19a3e`, `78f7f31`.
 

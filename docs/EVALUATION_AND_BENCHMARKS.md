@@ -67,14 +67,14 @@ Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ cl
 | Class Index | Organ Target | Measured Dice Score (v6 Run) | Previous v3 Score | Delta / Progress |
 | :---: | :--- | :---: | :---: | :---: |
 | 0 | Background | **99.51%** (`0.995139`) | 99.45% | +0.06 pp |
-| 1 | Spleen | **87.18%** (`0.871786`) | 87.59% | -0.41 pp |
-| 2 | Right Kidney | **92.06%** (`0.920630`) | 92.02% | +0.04 pp |
+| 1 | Aorta | **87.18%** (`0.871786`) | 87.59% | -0.41 pp |
+| 2 | Gallbladder | **92.06%** (`0.920630`) | 92.02% | +0.04 pp |
 | 3 | Left Kidney | **89.95%** (`0.899462`) | 89.63% | +0.32 pp |
-| 4 | Gallbladder | **90.35%** (`0.903509`) | 88.90% | **+1.45 pp** |
-| 5 | Esophagus | **88.11%** (`0.881067`) | 88.07% | +0.04 pp |
-| 6 | Liver | **85.32%** (`0.853193`) | 83.93% | **+1.39 pp** |
-| 7 | Stomach | **88.91%** (`0.889140`) | 88.04% | **+0.87 pp** |
-| 8 | Aorta | **85.61%** (`0.856072`) | 84.87% | **+0.74 pp** |
+| 4 | Right Kidney | **90.35%** (`0.903509`) | 88.90% | **+1.45 pp** |
+| 5 | Liver | **88.11%** (`0.881067`) | 88.07% | +0.04 pp |
+| 6 | Pancreas | **85.32%** (`0.853193`) | 83.93% | **+1.39 pp** |
+| 7 | Spleen | **88.91%** (`0.889140`) | 88.04% | **+0.87 pp** |
+| 8 | Stomach | **85.61%** (`0.856072`) | 84.87% | **+0.74 pp** |
 | — | **Mean (Excl. Background)** | **88.44%** (`0.884357`) | **87.88%** | **+0.56 pp** |
 
 ---
@@ -89,7 +89,7 @@ As documented across development runs ([`AsymPT_Workflow.ipynb: Cell 29`](file:/
 | **v3 Milestone** | 87.88% | 169 / 219 | AdamW 3e-4, warmup 10, deep supervision | Hard Gallbladder boundary errors |
 | **v4 Run** | 87.41% | 115 / 200 | Tight early stopping (`patience=20`) | Premature early stopping before recovery |
 | **v5 Run** | 86.18% | 159 / 300 | Heavy linear class weighting (`[0.3, 5.0]`), 120-ep warm restarts | Liver penalization (0.3x) & restart shock |
-| **v6 Latest Run** | **88.44%** | **128 / 178** | Single-cycle cosine, soft sqrt weights (`[0.7, 2.0]`), boundary loss 0.5, EMA | **Recovered Liver (85.3%), Gallbladder (90.4%), Stomach (88.9%)** |
+| **v6 Latest Run** | **88.44%** | **128 / 178** | Single-cycle cosine, soft sqrt weights (`[0.7, 2.0]`), boundary loss 0.5, EMA | **Recovered Pancreas (85.3%), Right Kidney (90.4%), Gallbladder (92.1%), Liver (88.1%)** |
 
 ---
 

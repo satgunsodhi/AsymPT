@@ -66,11 +66,13 @@ class EMAModel:
         return self.decay
     
     @torch.no_grad()
-    def update(self):
+    def update(self, model: Optional[nn.Module] = None):
         """
         Update EMA parameters.
         Call this after each optimizer step.
         """
+        if model is not None:
+            self.model = model
         decay = self.get_decay()
         self.step_count += 1
         
@@ -80,22 +82,24 @@ class EMAModel:
                     param.data, alpha=1.0 - decay
                 )
     
-    def apply_shadow(self):
+    def apply_shadow(self, model: Optional[nn.Module] = None):
         """
         Load EMA parameters into model (for evaluation).
         Backs up current parameters so they can be restored.
         """
+        target_model = model if model is not None else self.model
         self.backup_params = {}
-        for name, param in self.model.named_parameters():
+        for name, param in target_model.named_parameters():
             if param.requires_grad and name in self.shadow_params:
                 self.backup_params[name] = param.data.clone()
                 param.data.copy_(self.shadow_params[name])
     
-    def restore(self):
+    def restore(self, model: Optional[nn.Module] = None):
         """
         Restore original (training) parameters after evaluation.
         """
-        for name, param in self.model.named_parameters():
+        target_model = model if model is not None else self.model
+        for name, param in target_model.named_parameters():
             if param.requires_grad and name in self.backup_params:
                 param.data.copy_(self.backup_params[name])
         self.backup_params = {}

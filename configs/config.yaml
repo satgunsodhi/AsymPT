@@ -81,14 +81,14 @@ patience: 50                # Early stopping patience
 # ===================
 # Evaluation
 # ===================
-# Class names for Synapse dataset
+# Class names for Synapse dataset (TransUNet 8-organ standard benchmark)
 class_names:
   - "Background"
-  - "Spleen"
-  - "Right Kidney"
-  - "Left Kidney"
-  - "Gallbladder"
-  - "Esophagus"
-  - "Liver"
-  - "Stomach"
   - "Aorta"
+  - "Gallbladder"
+  - "Left Kidney"
+  - "Right Kidney"
+  - "Liver"
+  - "Pancreas"
+  - "Spleen"
+  - "Stomach"

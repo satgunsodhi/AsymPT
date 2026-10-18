@@ -57,8 +57,8 @@ class Inferencer:
     """
     
     CLASS_NAMES = [
-        'Background', 'Spleen', 'R.Kidney', 'L.Kidney',
-        'Gallbladder', 'Esophagus', 'Liver', 'Stomach', 'Aorta'
+        'Background', 'Aorta', 'Gallbladder', 'L.Kidney',
+        'R.Kidney', 'Liver', 'Pancreas', 'Spleen', 'Stomach'
     ]
     
     def __init__(self, args):

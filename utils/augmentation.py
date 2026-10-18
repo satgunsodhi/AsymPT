@@ -51,8 +51,8 @@ def elastic_deformation(
     grid_size = max(h // 8, 4)
     
     # Random displacements
-    dx = torch.randn(1, 1, grid_size, grid_size) * (alpha / h)
-    dy = torch.randn(1, 1, grid_size, grid_size) * (alpha / w)
+    dx = torch.randn(1, 1, grid_size, grid_size, device=image.device) * (alpha / h)
+    dy = torch.randn(1, 1, grid_size, grid_size, device=image.device) * (alpha / w)
     
     # Smooth by upsampling (acts as Gaussian smoothing)
     dx = F.interpolate(dx, size=(h, w), mode='bilinear', align_corners=False)
@@ -60,8 +60,8 @@ def elastic_deformation(
     
     # Create sampling grid
     grid_y, grid_x = torch.meshgrid(
-        torch.linspace(-1, 1, h),
-        torch.linspace(-1, 1, w),
+        torch.linspace(-1, 1, h, device=image.device),
+        torch.linspace(-1, 1, w, device=image.device),
         indexing='ij'
     )
     

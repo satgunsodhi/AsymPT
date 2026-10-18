@@ -4,9 +4,8 @@ AsymPT: Synapse Multi-Organ Dataset
 Dataset loader for the Synapse Multi-Organ Segmentation dataset.
 Supports 2D slice extraction from 3D CT volumes with proper preprocessing.
 
-Dataset: 30 cases, 8 organs (spleen, right kidney, left kidney, gallbladder,
-         esophagus, liver, stomach, aorta, inferior vena cava, pancreas,
-         right adrenal gland, left adrenal gland)
+Dataset: 30 cases, 8 organs (aorta, gallbladder, left kidney, right kidney,
+         liver, pancreas, spleen, stomach)
 
 Reference: https://www.synapse.org/#!Synapse:syn3193805/wiki/217789
 """
@@ -39,23 +38,17 @@ class SynapseDataset(Dataset):
         augment: Whether to apply data augmentation (only for training)
     """
     
-    # Class labels for Synapse dataset
+    # Class labels for Synapse dataset (TransUNet 8-organ standard benchmark)
     CLASSES = {
         0: 'background',
-        1: 'spleen',
-        2: 'right_kidney',
+        1: 'aorta',
+        2: 'gallbladder',
         3: 'left_kidney',
-        4: 'gallbladder',
-        5: 'esophagus',
-        6: 'liver',
-        7: 'stomach',
-        8: 'aorta',
-        # Additional classes if using full labels
-        # 9: 'inferior_vena_cava',
-        # 10: 'portal_vein_and_splenic_vein',
-        # 11: 'pancreas',
-        # 12: 'right_adrenal_gland',
-        # 13: 'left_adrenal_gland'
+        4: 'right_kidney',
+        5: 'liver',
+        6: 'pancreas',
+        7: 'spleen',
+        8: 'stomach',
     }
     
     NUM_CLASSES = 9  # Default for 8 organs + background

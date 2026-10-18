@@ -14,14 +14,14 @@ Defined in [`datasets/synapse.py:L43-L60`](file:///c:/Users/Satgu/Documents/VS%2
 | Index | Organ Target | Hex Color Code | Color Identifier |
 | :--- | :--- | :--- | :--- |
 | **0** | Background | `#000000` | Black |
-| **1** | Spleen | `#FF0000` | Red |
-| **2** | Right Kidney | `#00FF00` | Green |
+| **1** | Aorta | `#FF0000` | Red |
+| **2** | Gallbladder | `#00FF00` | Green |
 | **3** | Left Kidney | `#0000FF` | Blue |
-| **4** | Gallbladder | `#FFFF00` | Yellow |
-| **5** | Esophagus | `#FF00FF` | Magenta |
-| **6** | Liver | `#00FFFF` | Cyan |
-| **7** | Stomach | `#FF8000` | Orange |
-| **8** | Aorta | `#8000FF` | Purple |
+| **4** | Right Kidney | `#FFFF00` | Yellow |
+| **5** | Liver | `#FF00FF` | Magenta |
+| **6** | Pancreas | `#00FFFF` | Cyan |
+| **7** | Spleen | `#FF8000` | Orange |
+| **8** | Stomach | `#8000FF` | Purple |
 
 ---
 
