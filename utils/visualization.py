@@ -13,6 +13,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
+import matplotlib.patches as patches
+from matplotlib.offsetbox import TextArea, HPacker, VPacker, AnnotationBbox
 from matplotlib.colors import ListedColormap
 from typing import Dict, List, Optional, Tuple, Union
 import os
@@ -478,6 +480,201 @@ def visualize_predictions_grid(
         return None
     else:
         return fig
+
+
+def create_multi_panel_diagnostic_figure(
+    ct_image: Optional[Union[torch.Tensor, np.ndarray]] = None,
+    gt_mask: Optional[Union[torch.Tensor, np.ndarray]] = None,
+    pred_mask: Optional[Union[torch.Tensor, np.ndarray]] = None,
+    error_map: Optional[Union[torch.Tensor, np.ndarray]] = None,
+    cmap: Optional[ListedColormap] = None,
+    num_classes: int = 9,
+    save_path: Optional[str] = None,
+    dpi: int = 300,
+    show: bool = False
+) -> Figure:
+    """
+    Creates a publication-quality Multi-Panel Diagnostic Delineations
+    and Pixel-Level Error Analysis figure matching the academic template.
+    
+    If images are None, it renders the structural wireframe with empty framed boxes.
+    """
+    # Convert any PyTorch tensors to numpy arrays
+    if isinstance(ct_image, torch.Tensor):
+        ct_image = ct_image.squeeze().cpu().numpy()
+    if isinstance(gt_mask, torch.Tensor):
+        gt_mask = gt_mask.squeeze().cpu().numpy()
+    if isinstance(pred_mask, torch.Tensor):
+        pred_mask = pred_mask.squeeze().cpu().numpy()
+    if isinstance(error_map, torch.Tensor):
+        error_map = error_map.cpu().numpy()
+        
+    font_family = 'serif'
+    
+    # Figure dimensions matching the academic template ratio (~2 : 1)
+    fig_w, fig_h = 11.5, 5.8
+    fig = plt.figure(figsize=(fig_w, fig_h), dpi=dpi)
+    
+    # Outer enclosing border
+    outer_margin_x = 0.016
+    outer_margin_y = 0.02
+    outer_box = patches.Rectangle(
+        (outer_margin_x, outer_margin_y),
+        1.0 - 2 * outer_margin_x,
+        1.0 - 2 * outer_margin_y,
+        transform=fig.transFigure,
+        fill=False,
+        edgecolor='black',
+        linewidth=1.2,
+        zorder=10
+    )
+    fig.add_artist(outer_box)
+    
+    # Main Title
+    fig.text(
+        0.50, 0.932,
+        "Multi-Panel Diagnostic Delineations and Pixel-Level Error Analysis",
+        ha='center', va='center',
+        fontsize=13.5, weight='bold',
+        family=font_family,
+        color='black'
+    )
+    
+    # Subpanel Titles and Boxes
+    panel_titles = [
+        "(a) Raw Axial CT",
+        "(b) Ground Truth Mask",
+        "(c) AsymPT Prediction",
+        "(d) Decomposed Error Map"
+    ]
+    
+    # Geometry for the 4 panels
+    start_x = 0.050
+    end_x = 0.950
+    total_w = end_x - start_x
+    panel_gap = 0.020
+    panel_w = (total_w - 3 * panel_gap) / 4.0
+    
+    panel_y = 0.225
+    panel_h = 0.585
+    
+    if cmap is None:
+        cmap = get_colormap(num_classes)
+        
+    for i in range(4):
+        ax_x = start_x + i * (panel_w + panel_gap)
+        ax = fig.add_axes([ax_x, panel_y, panel_w, panel_h])
+        
+        # Subpanel Title centered directly above the box
+        fig.text(
+            ax_x + panel_w / 2.0, panel_y + panel_h + 0.020,
+            panel_titles[i],
+            ha='center', va='bottom',
+            fontsize=11.0, weight='bold',
+            family=font_family,
+            color='black'
+        )
+        
+        has_content = False
+        if i == 0 and ct_image is not None:
+            ax.imshow(ct_image, cmap='gray', aspect='auto')
+            has_content = True
+        elif i == 1 and gt_mask is not None:
+            ax.imshow(gt_mask, cmap=cmap, vmin=0, vmax=num_classes - 1, interpolation='nearest', aspect='auto')
+            has_content = True
+        elif i == 2 and pred_mask is not None:
+            ax.imshow(pred_mask, cmap=cmap, vmin=0, vmax=num_classes - 1, interpolation='nearest', aspect='auto')
+            has_content = True
+        elif i == 3 and error_map is not None:
+            if ct_image is not None:
+                ax.imshow(ct_image, cmap='gray', alpha=0.45, aspect='auto')
+            ax.imshow(error_map, aspect='auto')
+            has_content = True
+            
+        if not has_content:
+            ax.set_facecolor('white')
+            
+        # Crisp black border around each subpanel box
+        for spine in ax.spines.values():
+            spine.set_visible(True)
+            spine.set_color('black')
+            spine.set_linewidth(1.0)
+            
+        ax.set_xticks([])
+        ax.set_yticks([])
+    
+    # ── Multi-Line Color-Coded Caption ─────────────────────────────────────
+    caption_fontsize = 10.0
+    c_green   = '#00C000'  # True Positive foreground overlap
+    c_red     = '#E50000'  # False Negative under-segmentation
+    c_yellow  = '#D48800'  # False Positive over-segmentation (amber for high white-paper contrast)
+    c_magenta = '#D00085'  # Inter-organ class confusion
+    c_black   = '#000000'
+    
+    def txt(s, color=c_black, bold=False):
+        return TextArea(
+            s,
+            textprops=dict(
+                color=color,
+                weight='bold' if bold else 'normal',
+                size=caption_fontsize,
+                family=font_family
+            )
+        )
+    
+    line1 = HPacker(children=[
+        txt("Visual diagnostic panels: (a) Input CT slice at portal venous phase; (b) Multi-organ ground truth contours;")
+    ], align='baseline', pad=0, sep=0)
+    
+    line2 = HPacker(children=[
+        txt("(c) Single-pass prediction generated by AsymPT; (d) Four-color error decomposition: "),
+        txt("Green", color=c_green, bold=True),
+        txt(" = True Positive")
+    ], align='baseline', pad=0, sep=0)
+    
+    line3 = HPacker(children=[
+        txt("foreground overlap; "),
+        txt("Red", color=c_red, bold=True),
+        txt(" = False Negative under-segmentation; "),
+        txt("Yellow", color=c_yellow, bold=True),
+        txt(" = False Positive over-segmentation;")
+    ], align='baseline', pad=0, sep=0)
+    
+    line4 = HPacker(children=[
+        txt("Magenta", color=c_magenta, bold=True),
+        txt(" = Inter-organ class confusion.")
+    ], align='baseline', pad=0, sep=0)
+    
+    caption_box = VPacker(
+        children=[line1, line2, line3, line4],
+        align='left',
+        pad=0,
+        sep=3.5
+    )
+    
+    caption_ab = AnnotationBbox(
+        caption_box,
+        (start_x, 0.115),
+        xycoords='figure fraction',
+        box_alignment=(0.0, 0.5),
+        frameon=False,
+        pad=0
+    )
+    fig.add_artist(caption_ab)
+    
+    if save_path:
+        fig.savefig(save_path, dpi=dpi, facecolor='white', edgecolor='none')
+        # Also save vector PDF if png was specified
+        if str(save_path).endswith('.png'):
+            fig.savefig(str(save_path)[:-4] + '.pdf', dpi=dpi, facecolor='white', edgecolor='none')
+        print(f"✓ Diagnostic figure saved to {save_path}")
+        
+    if show:
+        plt.show()
+    else:
+        plt.close(fig)
+        
+    return fig
 
 
 if __name__ == "__main__":
