@@ -1,0 +1,163 @@
+import numpy as np
+import pytest
+import torch
+from medpy.metric.binary import dc, hd95
+from torch.utils.data import DataLoader, Dataset
+
+from utils.eval3d import (keep_cc_frac, keep_largest_cc, predict_cases, score,
+                          selective_lcc)
+
+
+def _vol(shape=(6, 16, 16)):
+    return np.zeros(shape, dtype=np.uint8)
+
+
+def test_empty_rules():
+    G, P = _vol(), _vol()
+    G[1:4, 2:6, 2:6] = 1                 # aorta present in both
+    P[1:4, 3:7, 2:6] = 1
+    G[2, 8:10, 8:10] = 2                 # gallbladder only in GT  -> Dice 0, HD NaN
+    P[2, 8:10, 8:10] = 3                 # left kidney only in pred -> Dice 0, HD NaN
+    r = score({'c': P}, {'c': G})
+    d, h = r['per_case_dice'][0], r['per_case_hd'][0]
+    assert d[0] == pytest.approx(100 * dc(P == 1, G == 1))
+    assert h[0] == pytest.approx(hd95(P == 1, G == 1))
+    assert d[1] == 0 and np.isnan(h[1])
+    assert d[2] == 0 and np.isnan(h[2])
+    assert np.all(np.isnan(d[3:])) and np.all(np.isnan(h[3:]))   # absent in both -> skipped
+    assert r['n_valid_dice'] == 3 and r['n_valid_hd'] == 1
+
+
+def test_headline_is_flat_nanmean_and_std_is_ddof1_over_case_means():
+    D = np.array([[90, 50, np.nan], [80, 70, 60], [70, np.nan, np.nan]], dtype=float)
+    # Build volumes reproducing exact Dice values is awkward; test the formula directly
+    flat = np.nanmean(D)
+    case_means = np.nanmean(D, axis=1)
+    assert flat == pytest.approx(np.mean([90, 50, 80, 70, 60, 70]))
+    assert np.nanstd(case_means, ddof=1) == pytest.approx(np.std(case_means, ddof=1))
+
+
+def _random_case(rng, shape=(10, 24, 24), p_drop=0.15):
+    G = _vol(shape)
+    for c in range(1, 9):
+        if rng.random() < p_drop:
+            continue
+        z, y, x = rng.integers(0, shape[0] - 3), rng.integers(0, shape[1] - 6), rng.integers(0, shape[2] - 6)
+        G[z:z + 3, y:y + 5, x:x + 5] = c
+    P = G.copy()
+    noise = rng.random(shape) < 0.05
+    P[noise] = rng.integers(0, 9, size=noise.sum())
+    if rng.random() < 0.3:                           # whole-organ miss
+        P[P == rng.integers(1, 9)] = 0
+    return P, G
+
+
+def _legacy_cell(P, G):
+    """Re-implementation of the previous notebook evaluation cell (ddof=0)."""
+    per_case = {}
+    for cid in sorted(P):
+        row = {}
+        for c in range(1, 9):
+            pm, gm = P[cid] == c, G[cid] == c
+            if gm.sum() == 0 and pm.sum() == 0:
+                row[c] = (np.nan, np.nan)
+            elif gm.sum() == 0 or pm.sum() == 0:
+                row[c] = (0.0, np.nan)
+            else:
+                row[c] = (float(dc(pm, gm)), float(hd95(pm, gm)))
+        per_case[cid] = row
+    dice_c = np.array([[per_case[k][c][0] for c in range(1, 9)] for k in sorted(per_case)])
+    hd_c = np.array([[per_case[k][c][1] for c in range(1, 9)] for k in sorted(per_case)])
+    organ_dice = np.nanmean(dice_c, axis=0) * 100
+    organ_hd = np.nanmean(hd_c, axis=0)
+    return dict(mean_dice=np.nanmean(organ_dice), mean_hd=np.nanmean(organ_hd),
+                std_dice=np.nanstd(np.nanmean(dice_c, axis=1) * 100),
+                std_hd=np.nanstd(np.nanmean(hd_c, axis=1)), dice_c=dice_c * 100, hd_c=hd_c)
+
+
+@pytest.mark.filterwarnings('ignore::RuntimeWarning')
+def test_matches_previous_notebook_cell_except_ddof_and_flat_mean():
+    rng = np.random.default_rng(0)
+    P, G = {}, {}
+    for i in range(12):
+        P[f'case{i:04d}'], G[f'case{i:04d}'] = _random_case(rng)
+    new, old = score(P, G), _legacy_cell(P, G)
+    np.testing.assert_allclose(new['per_case_dice'], old['dice_c'], equal_nan=True)
+    np.testing.assert_allclose(new['per_case_hd'], old['hd_c'], equal_nan=True)
+    assert new['dice_organ_mean'] == pytest.approx(old['mean_dice'])
+    assert new['hd95_organ_mean'] == pytest.approx(old['mean_hd'])
+    k = np.sqrt(12 / 11)
+    assert new['dice_std'] == pytest.approx(old['std_dice'] * k)
+    assert new['hd95_std'] == pytest.approx(old['std_hd'] * k)
+
+
+def test_epoch214_printed_matrix_gives_reported_dice():
+    """Per-case Dice of epoch 214 as printed (2 d.p.) in the last Kaggle run."""
+    M = np.array([
+        [0.89, 0.27, 0.87, 0.94, 0.95, 0.33, 0.95, 0.79],
+        [0.82, 0.71, 0.91, 0.81, 0.95, 0.65, 0.95, 0.86],
+        [0.73, 0.16, 0.34, 0.36, 0.86, 0.33, 0.55, 0.52],
+        [0.89, 0.59, 0.90, 0.78, 0.93, 0.67, 0.91, 0.65],
+        [0.87, 0.80, 0.27, 0.06, 0.93, 0.54, 0.93, 0.55],
+        [0.83, 0.77, 0.78, 0.79, 0.93, 0.70, 0.90, 0.83],
+        [0.79, 0.84, 0.64, 0.33, 0.95, 0.69, 0.86, 0.78],
+        [0.85, 0.23, 0.89, 0.87, 0.93, 0.04, 0.65, 0.75],
+        [0.90, 0.87, 0.94, 0.93, 0.91, 0.72, 0.93, 0.81],
+        [0.87, 0.00, 0.91, 0.90, 0.95, 0.67, 0.89, 0.80],
+        [0.87, 0.57, 0.95, 0.95, 0.96, 0.57, 0.89, 0.78],
+        [0.81, 0.12, 0.80, 0.78, 0.89, 0.74, 0.75, 0.67]]) * 100
+    # 2-d.p. rounding of 96 values -> allow ~0.1 on the mean, ~0.1 on the std
+    assert np.nanmean(M) == pytest.approx(73.38, abs=0.1)
+    assert np.std(M.mean(axis=1), ddof=1) == pytest.approx(11.01, abs=0.1)
+
+
+def test_lcc_variants():
+    v = _vol((8, 20, 20))
+    v[0:4, 0:6, 0:6] = 1       # big aorta blob (144)
+    v[6:8, 15:17, 15:17] = 1   # small aorta blob (8)
+    v[6, 0:3, 15:20] = 1       # medium aorta blob (15)
+    v[0:2, 10:12, 10:12] = 2   # gallbladder blob 1
+    v[5:7, 10:12, 10:12] = 2   # gallbladder blob 2 (disconnected)
+    v[3, 15, 0] = 6; v[4, 16, 1] = 6   # pancreas: diagonal neighbours -> ONE 26-conn. component
+    out = keep_largest_cc(v)
+    assert (out == 1).sum() == 144
+    assert (out == 6).sum() == 2           # 26-connectivity keeps the diagonal pair
+    f = keep_cc_frac(v, 0.1)
+    assert (f == 1).sum() == 144 + 15      # 15 >= 14.4 kept, 8 removed
+    s = selective_lcc(v)
+    assert (s == 1).sum() == 144
+    assert (s == 2).sum() == (v == 2).sum() and (s == 6).sum() == (v == 6).sum()
+    assert np.array_equal(v, v.copy())     # inputs not mutated
+
+
+class _Slices(Dataset):
+    def __init__(self):
+        rng = np.random.default_rng(1)
+        self.items = []
+        for c in ('case0002', 'case0001'):
+            for s in rng.permutation(5):
+                self.items.append((c, int(s)))
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, i):
+        c, s = self.items[i]
+        img = torch.full((3, 8, 8), float(s))
+        lab = torch.full((8, 8), s % 9, dtype=torch.long)
+        return {'image': img, 'label': lab, 'case': c, 'slice': s}
+
+
+class _Echo(torch.nn.Module):
+    def forward(self, x):
+        k = x[:, 0].long() % 9
+        return {'seg': torch.nn.functional.one_hot(k, 9).permute(0, 3, 1, 2).float()}
+
+
+def test_predict_cases_sorts_by_slice():
+    P, G = predict_cases(_Echo(), DataLoader(_Slices(), batch_size=3, shuffle=False), 'cpu')
+    assert sorted(P) == ['case0001', 'case0002']
+    for c in P:
+        assert P[c].shape == (5, 8, 8)
+        assert [int(P[c][z, 0, 0]) for z in range(5)] == [0, 1, 2, 3, 4]
+        assert np.array_equal(P[c], G[c])

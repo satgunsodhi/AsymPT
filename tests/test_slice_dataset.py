@@ -1,0 +1,75 @@
+import numpy as np
+import pytest
+import torch
+
+from datasets.slice_dataset import (Adj3, SynapseSliceDataset, case_to_indices,
+                                    pick_val_cases, run_adj3_checks)
+
+
+@pytest.fixture(scope='module')
+def tiny_dir(tmp_path_factory):
+    d = tmp_path_factory.mktemp('train_npz')
+    rng = np.random.default_rng(0)
+    for case in ('case0005', 'case0006', 'case0007', 'case0009'):
+        for s in range(7):
+            img = rng.random((48, 48)).astype(np.float32) + s
+            lab = np.zeros((48, 48), dtype=np.float32)
+            for o in (2, 3, 4, 6):
+                if not (case == 'case0006' and o == 2):  # case0006 lacks gallbladder
+                    lab[o * 4:o * 4 + 3, 5:9] = o
+            np.savez(d / f'{case}_slice{s:03d}.npz', image=img, label=lab)
+    return str(d)
+
+
+@pytest.fixture(scope='module')
+def bases(tiny_dir):
+    aug = SynapseSliceDataset(tiny_dir, img_size=32, augment=True, show_progress=False)
+    return aug, aug.without_augmentation()
+
+
+def test_without_augmentation_shares_tensors(bases):
+    aug, plain = bases
+    assert aug.augment and not plain.augment
+    assert plain.images is aug.images
+
+
+def test_adj3_checks_pass(bases):
+    aug, plain = bases
+    rows = run_adj3_checks(aug, plain, list(range(len(plain))))
+    assert all(ok for _, ok, _ in rows) and len(rows) == 5
+
+
+def test_adj3_channels_and_edges(bases):
+    _, plain = bases
+    idx = case_to_indices(plain)['case0007']
+    adj = Adj3(plain, idx)
+    first, mid, last = adj[0], adj[3], adj[6]
+    assert torch.equal(first['image'][0], first['image'][1])   # clamped at z=0
+    assert torch.equal(last['image'][2], last['image'][1])     # clamped at z=end
+    assert torch.equal(mid['image'][0], plain.images[idx[2]][0])
+    assert torch.equal(mid['image'][2], plain.images[idx[4]][0])
+    assert mid['case'] == 'case0007' and mid['slice'] == 3
+
+
+def test_adj3_shared_spatial_transform(bases):
+    """Every channel must receive the same geometric transform."""
+    aug, _ = bases
+    idx = case_to_indices(aug)['case0005']
+    adj = Adj3(aug, idx)
+    for s in range(20):
+        import random
+        random.seed(s); np.random.seed(s); torch.manual_seed(s)
+        a = adj[3]
+        for ch, src in ((0, idx[2]), (2, idx[4])):
+            random.seed(s); np.random.seed(s); torch.manual_seed(s)
+            b = aug.augment_pair(aug.images[src].clone(), aug.labels[src].clone())[0]
+            # noise is per channel, so compare channel ch with channel ch
+            assert (a['image'][ch] - b[ch]).abs().max() < 1e-4
+
+
+def test_pick_val_cases_redraws_on_missing_organ(bases):
+    _, plain = bases
+    cases, seed_used, presence, attempts = pick_val_cases(plain, n=2, seed=42)
+    assert 'case0006' not in cases
+    assert all(presence[c][o] > 0 for c in cases for o in (2, 3, 4, 6))
+    assert attempts[-1][0] == seed_used and attempts[-1][2]
