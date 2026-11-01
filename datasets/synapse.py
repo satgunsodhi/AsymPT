@@ -80,15 +80,22 @@ class SynapseDataset(Dataset):
         """Load list of samples from dataset directory."""
         samples = []
         
+        import re
         # Check for preprocessed h5 files
         h5_dir = os.path.join(self.data_dir, f'{self.split}_npz')
         if os.path.exists(h5_dir):
             for fname in sorted(os.listdir(h5_dir)):
                 if fname.endswith('.npz'):
+                    name = fname.replace('.npz', '')
+                    cid = name.split('_')[0]
+                    s_match = re.search(r'slice(\d+)', name)
+                    s_idx = int(s_match.group(1)) if s_match else 0
                     samples.append({
                         'type': 'npz',
                         'path': os.path.join(h5_dir, fname),
-                        'name': fname.replace('.npz', '')
+                        'name': name,
+                        'case': cid,
+                        'slice': s_idx
                     })
         
         # Alternative: Check for h5 files
@@ -96,6 +103,7 @@ class SynapseDataset(Dataset):
         if os.path.exists(h5_dir) and len(samples) == 0:
             for fname in sorted(os.listdir(h5_dir)):
                 if fname.endswith('.h5'):
+                    cid = fname.replace('.npy.h5', '').replace('.h5', '')
                     # Load h5 and extract slices
                     with h5py.File(os.path.join(h5_dir, fname), 'r') as f:
                         num_slices = f['image'].shape[0]
@@ -105,7 +113,9 @@ class SynapseDataset(Dataset):
                             'type': 'h5',
                             'path': os.path.join(h5_dir, fname),
                             'slice_idx': slice_idx,
-                            'name': f"{fname.replace('.h5', '')}_slice{slice_idx:03d}"
+                            'name': f"{cid}_slice{slice_idx:03d}",
+                            'case': cid,
+                            'slice': slice_idx
                         })
         
         # If no files found, create dummy samples for testing
@@ -114,7 +124,9 @@ class SynapseDataset(Dataset):
             for i in range(100 if self.split == 'train' else 20):
                 samples.append({
                     'type': 'dummy',
-                    'name': f'dummy_{i:03d}'
+                    'name': f'case0001_slice{i:03d}',
+                    'case': 'case0001',
+                    'slice': i
                 })
         
         return samples
@@ -165,7 +177,9 @@ class SynapseDataset(Dataset):
         return {
             'image': image,
             'label': label,
-            'name': sample['name']
+            'name': sample['name'],
+            'case': sample.get('case', sample['name'].split('_')[0]),
+            'slice': sample.get('slice', 0)
         }
     
     def _resize(
@@ -271,6 +285,8 @@ class CachedSynapseDataset(Dataset):
         
         self.images: List[torch.Tensor] = []
         self.labels: List[torch.Tensor] = []
+        self.cases: List[str] = []
+        self.slices: List[int] = []
         
         self._load_and_cache(data_dir)
     
@@ -283,29 +299,38 @@ class CachedSynapseDataset(Dataset):
             if f.endswith('.h5') or f.endswith('.npz')
         ]) if os.path.exists(data_dir) else []
         
+        import re
         if not files:
             print(f"Warning: No data files found in {data_dir}. Creating dummy samples.")
-            for _ in range(100 if self.augment else 20):
+            for i in range(100 if self.augment else 20):
                 self.images.append(torch.randn(3, self.img_size, self.img_size))
                 self.labels.append(torch.randint(0, self.NUM_CLASSES, (self.img_size, self.img_size)))
+                self.cases.append('case0001')
+                self.slices.append(i)
             return
         
         print(f'Pre-loading {len(files)} files from {data_dir}...')
         
         for fpath in files:
+            fname = os.path.basename(fpath)
             if fpath.endswith('.h5'):
+                cid = fname.replace('.npy.h5', '').replace('.h5', '')
                 with h5py.File(fpath, 'r') as f:
                     imgs = f['image'][:]
                     lbls = f['label'][:]
                 for i in range(imgs.shape[0]):
-                    self._add_sample(imgs[i], lbls[i])
+                    self._add_sample(imgs[i], lbls[i], cid, i)
             else:
+                name = fname.replace('.npz', '')
+                cid = name.split('_')[0]
+                s_match = re.search(r'slice(\d+)', name)
+                s_idx = int(s_match.group(1)) if s_match else 0
                 data = np.load(fpath)
-                self._add_sample(data['image'], data['label'])
+                self._add_sample(data['image'], data['label'], cid, s_idx)
         
         print(f'  Cached {len(self.images)} slices (pre-resized to {self.img_size}x{self.img_size})')
     
-    def _add_sample(self, image: np.ndarray, label: np.ndarray):
+    def _add_sample(self, image: np.ndarray, label: np.ndarray, cid: str = 'case0001', s_idx: int = 0):
         """Convert, resize, normalize, and cache a single sample."""
         
         # To tensor
@@ -335,6 +360,8 @@ class CachedSynapseDataset(Dataset):
         
         self.images.append(image)
         self.labels.append(label)
+        self.cases.append(cid)
+        self.slices.append(int(s_idx))
     
     def __len__(self) -> int:
         return len(self.images)
@@ -358,7 +385,12 @@ class CachedSynapseDataset(Dataset):
                 # Basic augmentations only (flips, rotations, intensity)
                 image, label = self._basic_augment(image, label)
         
-        return {'image': image, 'label': label}
+        return {
+            'image': image,
+            'label': label,
+            'case': self.cases[idx],
+            'slice': self.slices[idx]
+        }
     
     def _basic_augment(
         self, image: torch.Tensor, label: torch.Tensor

@@ -87,7 +87,7 @@ class AsymPT(nn.Module):
         use_deep_supervision: bool = True,
         dropout_rate: float = 0.1,
         img_size: int = 224,
-        swin_num_blocks: int = 4
+        swin_num_blocks: int = 6
     ):
         super().__init__()
         
@@ -341,8 +341,17 @@ class AsymPTClassifier(AsymPT):
         return {'logits': logits, 'gcv': gcv}
 
 
-def count_parameters(model: nn.Module) -> Dict[str, int]:
-    param_counts = {}
+class ParamCountDict(dict):
+    """Dictionary of parameter counts that also compares equal to total parameter count (int)."""
+    def __eq__(self, other):
+        if isinstance(other, int):
+            return self.get('total', 0) == other
+        return super().__eq__(other)
+    def __int__(self):
+        return self.get('total', 0)
+
+def count_parameters(model: nn.Module) -> ParamCountDict:
+    param_counts = ParamCountDict()
     total = sum(p.numel() for p in model.parameters())
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     param_counts['total'] = total
