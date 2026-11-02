@@ -4,7 +4,7 @@ import pytest
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from utils.finetune import PROTECTED_CHECKPOINTS, _safe_save, finetune, make_scheduler
+from asympt.utils.finetune import PROTECTED_CHECKPOINTS, _safe_save, finetune, make_scheduler
 
 
 class _Toy(Dataset):
@@ -115,7 +115,7 @@ def test_schedule_shape():
 def test_rng_state_restore_accepts_non_cpu_tensor_objects():
     """Regression: on Kaggle the resume checkpoint is loaded with map_location='cuda',
     which returns the torch RNG state on the GPU; _set_rng_state must move it to CPU."""
-    from utils.finetune import _rng_state, _set_rng_state
+    from asympt.utils.finetune import _rng_state, _set_rng_state
 
     class _OnDevice(torch.Tensor):  # stand-in for a CUDA tensor: .cpu() is the only valid path
         pass

@@ -10,7 +10,7 @@ Metrics for medical image segmentation evaluation:
 import torch
 import numpy as np
 from typing import Dict, List, Optional, Tuple, cast
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, binary_erosion, generate_binary_structure
 import warnings
 
 
@@ -70,30 +70,24 @@ def compute_hausdorff_95(
     if not np.any(pred) or not np.any(target):
         return np.inf
     
-    # Compute surface distances
-    pred_dt = cast(np.ndarray, distance_transform_edt(pred))
-    target_dt = cast(np.ndarray, distance_transform_edt(target))
-    pred_surface = pred ^ (pred_dt <= 1)
-    target_surface = target ^ (target_dt <= 1)
-    
-    # Distance transform from surfaces
-    pred_dist = cast(np.ndarray, distance_transform_edt(~pred))
-    target_dist = cast(np.ndarray, distance_transform_edt(~target))
-    
-    # Surface distances
-    pred_to_target = target_dist[pred_surface]
-    target_to_pred = pred_dist[target_surface]
-    
-    if len(pred_to_target) == 0 or len(target_to_pred) == 0:
-        return np.inf
-    
-    # 95th percentile
-    hd95 = max(
-        np.percentile(pred_to_target, 95),
-        np.percentile(target_to_pred, 95)
-    )
-    
-    return hd95
+    # Surfaces: foreground voxels removed by one erosion step (same definition
+    # as medpy.metric.binary: face connectivity, border voxels count as surface)
+    struct = generate_binary_structure(pred.ndim, 1)
+    pred_surface = pred ^ binary_erosion(pred, structure=struct, iterations=1)
+    target_surface = target ^ binary_erosion(target, structure=struct, iterations=1)
+
+    # Distance of every voxel to the nearest surface voxel of the other mask
+    pred_surface_dist = cast(np.ndarray, distance_transform_edt(~pred_surface))
+    target_surface_dist = cast(np.ndarray, distance_transform_edt(~target_surface))
+
+    # Symmetric surface distances
+    pred_to_target = target_surface_dist[pred_surface]
+    target_to_pred = pred_surface_dist[target_surface]
+
+    # 95th percentile of the pooled distances (medpy hd95)
+    hd95 = np.percentile(np.hstack((pred_to_target, target_to_pred)), 95)
+
+    return float(hd95)
 
 
 class SegmentationMetrics:
@@ -110,16 +104,20 @@ class SegmentationMetrics:
         num_classes: Number of segmentation classes
         class_names: Optional list of class names for reporting
         include_background: Whether to include background in mean metrics
+        compute_hd95: Compute HD95 in update() (CPU distance transforms; slow,
+            so disable it for per-step training metrics)
     """
-    
+
     def __init__(
         self,
         num_classes: int,
         class_names: Optional[List[str]] = None,
-        include_background: bool = False
+        include_background: bool = False,
+        compute_hd95: bool = True
     ):
         self.num_classes = num_classes
         self.include_background = include_background
+        self.compute_hd95 = compute_hd95
         
         if class_names is None:
             class_names = [f'class_{i}' for i in range(num_classes)]
@@ -165,7 +163,7 @@ class SegmentationMetrics:
                 self.dice_scores[c].append(dice)
                 
                 # Compute HD95 (skip if no GT or pred for this class)
-                if np.any(pred_c) or np.any(target_c):
+                if self.compute_hd95 and (np.any(pred_c) or np.any(target_c)):
                     try:
                         hd95 = compute_hausdorff_95(pred_c, target_c)
                         if not np.isinf(hd95):

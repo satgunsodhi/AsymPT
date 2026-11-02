@@ -85,12 +85,15 @@ class DiceLoss(nn.Module):
         
         dice_score = (2.0 * intersection + self.smooth) / (cardinality + self.smooth)
         
-        # Apply class weights if provided
+        # Weighted mean over classes (plain mean without weights); normalising
+        # by the weight sum keeps the loss in [0, 1]
         if self.weight is not None:
-            dice_score = dice_score * self.weight.to(dice_score.device)
-        
-        # Average over classes (excluding background optionally)
-        dice_loss = 1.0 - dice_score.mean()
+            w = self.weight.to(device=dice_score.device, dtype=dice_score.dtype)
+            mean_dice = (dice_score * w).sum() / w.sum().clamp_min(1e-8)
+        else:
+            mean_dice = dice_score.mean()
+
+        dice_loss = 1.0 - mean_dice
         
         return dice_loss
 

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from datasets.slice_dataset import (Adj3, SynapseSliceDataset, case_to_indices,
+from asympt.datasets.slice_dataset import (Adj3, SynapseSliceDataset, case_to_indices,
                                     pick_val_cases, run_adj3_checks)
 
 

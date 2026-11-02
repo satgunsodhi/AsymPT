@@ -4,7 +4,7 @@ import torch
 import torch.nn.functional as F
 from scipy.ndimage import distance_transform_edt
 
-from utils.losses import BoundaryLoss, CombinedLoss, DeepSupervisionLoss
+from asympt.utils.losses import BoundaryLoss, CombinedLoss, DeepSupervisionLoss
 
 
 def _reference_maps(target, num_classes):

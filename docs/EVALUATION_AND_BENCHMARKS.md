@@ -18,14 +18,14 @@ This document defines the evaluation standards, mathematical formulation of metr
 
 ---
 
-## 2. Evaluation Metrics Formulation: [`utils/metrics.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/metrics.py)
+## 2. Evaluation Metrics Formulation: [`asympt/utils/metrics.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/metrics.py)
 
 ### 2.1 Dice Similarity Coefficient (DSC)
 Measures the volumetric spatial overlap between the binary prediction mask $\mathbf{P}_c$ and ground truth mask $\mathbf{G}_c$ for each class $c \in \{1, \dots, K-1\}$ (excluding background):
 
 $$\text{DSC}(\mathbf{P}_c, \mathbf{G}_c) = \frac{2 |\mathbf{P}_c \cap \mathbf{G}_c|}{|\mathbf{P}_c| + |\mathbf{G}_c| + \epsilon}$$
 
-- **Implementation:** [`compute_dice_coefficient`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/metrics.py#L17-L45).
+- **Implementation:** [`compute_dice_coefficient`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/metrics.py#L17-L45).
 - **Mean Dice:** $\text{mDice} = \frac{1}{K-1} \sum_{c=1}^{K-1} \text{DSC}(\mathbf{P}_c, \mathbf{G}_c)$.
 
 ### 2.2 95th-Percentile Hausdorff Distance (HD95)
@@ -33,10 +33,10 @@ Measures the 95th percentile distance between the predicted boundary surface $\p
 
 $$\text{HD95}(\mathbf{P}_c, \mathbf{G}_c) = \max\left( \mathcal{P}_{95}\left( \min_{y \in \partial \mathbf{G}_c} \|x - y\| \right), \; \mathcal{P}_{95}\left( \min_{x \in \partial \mathbf{P}_c} \|y - x\| \right) \right)$$
 
-- **Implementation:** [`compute_hausdorff_95`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/metrics.py#L47-L97) computes exact Euclidean distance transforms on surface boundary difference masks using `scipy.ndimage.distance_transform_edt`.
+- **Implementation:** [`compute_hausdorff_95`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/metrics.py#L47-L97) computes exact Euclidean distance transforms on surface boundary difference masks using `scipy.ndimage.distance_transform_edt`.
 
 ### 2.3 Non-Empty Foreground Filtering
-During 3D CT volume evaluation, non-organ slices (pure background) are handled appropriately to prevent $0/0$ anomalies distorting anatomical averages ([`utils/visualization.py:L299-L334`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/visualization.py#L299-L334), [`docs/TECHNICAL_DIARY.md:L93-L107`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/docs/TECHNICAL_DIARY.md#L93-L107)).
+During 3D CT volume evaluation, non-organ slices (pure background) are handled appropriately to prevent $0/0$ anomalies distorting anatomical averages ([`asympt/utils/visualization.py:L299-L334`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/visualization.py#L299-L334), [`docs/TECHNICAL_DIARY.md:L93-L107`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/docs/TECHNICAL_DIARY.md#L93-L107)).
 
 ---
 
@@ -50,12 +50,18 @@ Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ cl
 | **U-Net** (Ronneberger et al., 2015) | 76.85% | 39.70 | 31M | 58B | 6 GB |
 | **TransUNet** (Chen et al., 2021) | 77.48% | 31.69 | 105M | 106B | 12 GB |
 | **Swin-UNet** (Cao et al., 2021) | 79.13% | 21.55 | 27M | 5.9B | 4 GB |
-| **AsymPT (v3 Milestone)** | 87.88% | — | ~17.7M | 28B | ~8 GB |
-| **AsymPT (v6 Latest Run - Measured)** | **88.44%** | — | **~18.5M** | **28B** | **~8 GB** |
+| **AsymPT** | *clean retrain pending* | — | 20.1M | 30.0B | ~8 GB |
+
+> ⚠️ **The 87.88% (v3) and 88.44% (v6) figures in §3.2–3.3 are superseded and must not be compared with the rows above.**
+> They are slice-pooled 2D Dice in which a slice with an organ absent from both prediction and label counts as Dice = 1,
+> the checkpoints were selected on the test volumes, and those runs trained with the ImageNet encoder weights
+> accidentally re-initialised. Under the per-case 3D protocol (`asympt/utils/eval3d.py`) the old epoch-214 checkpoint
+> scores 73.38 ± 11.01 Dice (still test-selected, reference only). Clean numbers come from `AsymPT_Retrain.ipynb`
+> (held-out selection, test set scored once, Dice at the native 512² grid for the published comparison).
 
 ---
 
-### 3.2 Latest Run: v6 Benchmark Run Details (Executed in `AsymPT_Workflow.ipynb`)
+### 3.2 Historical Run: v6 Details (slice-pooled metric, superseded; executed in `AsymPT_Workflow.ipynb`)
 
 - **Execution Environment:** Kaggle, NVIDIA Tesla T4 GPU (15.64 GB VRAM)
 - **Model Checkpoint:** `best_model_epoch_128.pth` (Resumed and evaluated on 1,568 validation slices from `test_vol_h5`)
@@ -63,7 +69,7 @@ Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ cl
 - **Peak Validation Performance:** **Mean Dice: 88.44% (0.884357)** (Early stopped at epoch 178 / 350)
 - **Reference:** [`AsymPT_Workflow.ipynb: Cell 20, 23, 24, 29`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/AsymPT_Workflow.ipynb)
 
-#### Measured Per-Class Validation Breakdown:
+#### Per-Class Breakdown (slice-pooled, inflated — historical record only):
 | Class Index | Organ Target | Measured Dice Score (v6 Run) | Previous v3 Score | Delta / Progress |
 | :---: | :--- | :---: | :---: | :---: |
 | 0 | Background | **99.51%** (`0.995139`) | 99.45% | +0.06 pp |
@@ -93,9 +99,9 @@ As documented across development runs ([`AsymPT_Workflow.ipynb: Cell 29`](file:/
 
 ---
 
-## 4. Error Analysis & Multi-Panel Visualization: [`utils/visualization.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/visualization.py)
+## 4. Error Analysis & Multi-Panel Visualization: [`asympt/utils/visualization.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/visualization.py)
 
-[`visualize_predictions_grid`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/visualization.py#L336-L481) automatically sorts test slices by anatomical complexity and produces a 4-column diagnostic breakdown:
+[`visualize_predictions_grid`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/visualization.py#L336-L481) automatically sorts test slices by anatomical complexity and produces a 4-column diagnostic breakdown:
 
 ```
 Row (Informative Slice):
@@ -106,7 +112,7 @@ Row (Informative Slice):
 └──────────────┴──────────────────┴──────────────────────┴──────────────────────┘
 ```
 
-### Pixel-Level Error Map Color Decomposition ([`utils/visualization.py:L442-L459`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/visualization.py#L442-L459)):
+### Pixel-Level Error Map Color Decomposition ([`asympt/utils/visualization.py:L442-L459`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/visualization.py#L442-L459)):
 * 🟢 **Green (`[0, 1, 0, 0.4]`):** True Positive foreground agreement ($\mathbf{P} = \mathbf{G} > 0$).
 * 🔴 **Red (`[1, 0, 0, 0.6]`):** False Negative under-segmentation ($\mathbf{P} = 0, \mathbf{G} > 0$).
 * 🟡 **Yellow (`[1, 1, 0, 0.6]`):** False Positive over-segmentation ($\mathbf{P} > 0, \mathbf{G} = 0$).
@@ -126,7 +132,9 @@ python evaluate.py \
   --save_predictions
 ```
 
+Scores with `asympt/utils/eval3d.py` (single-pass `model(x)`, no TTA; per-case 3D Dice in % and HD95 in voxels, at 224² via `score()` and at the native 512² label grid via `score_native()`). Optional: `--input rep|adj3`, `--post <variant>`, `--no-use_ema`.
+
 ### Output Artifacts:
-- `per_sample_results.csv`: Per-slice and per-volume Dice/HD95 scores for all organs.
-- `overall_metrics.txt`: Formatted table with mean Dice, mean HD95, and per-organ breakdowns.
-- `predictions/`: Saved PNG multi-panel segmentation figures.
+- `summary.csv`: One row per resolution (`224`, `native`): headline Dice / HD95 (vox) with std over cases, plus per-organ means.
+- `per_case_224.csv`, `per_case_native.csv`: Per-case, per-organ Dice and HD95 (vox).
+- `predictions/`: Predicted label volumes `<case>.npy` (with `--save_predictions`).

@@ -97,7 +97,8 @@ def visualize_segmentation(
     num_cols = 3 if target_np is not None else 2
     fig, axes = plt.subplots(1, num_cols, figsize=(5 * num_cols, 5))
     
-    cmap = get_colormap(int(pred_np.max()) + 1)
+    # One fixed colour per class over vmin=0..vmax=8, shared by prediction and GT
+    cmap = get_colormap(len(SYNAPSE_COLORS))
     
     # Plot image
     axes[0].imshow(image_np, cmap='gray' if image_np.ndim == 2 else None)

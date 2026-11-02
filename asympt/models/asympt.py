@@ -217,8 +217,17 @@ class AsymPT(nn.Module):
         self._init_weights()
     
     def _init_weights(self):
-        """Initialize weights for non-pretrained layers."""
+        """Initialize weights for non-pretrained layers.
+
+        The encoder is skipped: it keeps its ImageNet weights (pretrained=True)
+        or timm's own initialisation (pretrained=False). Re-initialising it here
+        would overwrite the pretrained conv/BN weights while leaving the
+        ImageNet BN running statistics in place.
+        """
+        encoder_modules = {id(m) for m in self.encoder.modules()}
         for m in self.modules():
+            if id(m) in encoder_modules:
+                continue
             if isinstance(m, nn.Conv2d):
                 nn.init.kaiming_normal_(m.weight, mode='fan_out', nonlinearity='relu')
                 if m.bias is not None:
@@ -245,7 +254,7 @@ class AsymPT(nn.Module):
         
         # Fuse F4 context into F3 via gated residual
         f4_up = self.f4_upsample(f4)  # ~7×7 → ~14×14
-        # Ensure f4_up matches f3's spatial dims (needed for multi-scale TTA)
+        # Ensure f4_up matches f3's spatial dims (odd input sizes round differently)
         if f4_up.shape[2:] != f3.shape[2:]:
             f4_up = F.interpolate(f4_up, size=f3.shape[2:], mode='bilinear', align_corners=False)
         # Compute gate from concatenated global descriptors
@@ -318,9 +327,8 @@ class AsymPTClassifier(AsymPT):
             dropout_rate=dropout_rate
         )
         self.decoder = None
+        # Input is already pooled and flattened in forward(): [B, 256 + 128]
         self.classifier = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1),
-            nn.Flatten(),
             nn.Dropout(dropout_rate),
             nn.Linear(256 + 128, 512),
             nn.SiLU(inplace=True),

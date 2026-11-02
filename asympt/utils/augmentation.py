@@ -22,64 +22,61 @@ from typing import Tuple, Optional
 def elastic_deformation(
     image: torch.Tensor,
     label: torch.Tensor,
-    alpha: float = 50.0,
-    sigma: float = 5.0,
+    alpha: float = 8.0,
+    grid_size: int = 6,
     p: float = 0.3
 ) -> Tuple[torch.Tensor, torch.Tensor]:
     """
     Apply elastic deformation to image and label.
-    
-    Simulates soft tissue deformation common in abdominal CT.
-    Uses a smooth random displacement field.
-    
+
+    Simulates soft tissue deformation common in abdominal CT. A coarse
+    grid_size x grid_size field of random displacements (uniform in
+    [-alpha, alpha] pixels) is upsampled bicubically to a smooth full-resolution
+    field, so neighbouring pixels move together and anatomy is not torn.
+
     Args:
         image: [C, H, W] tensor
         label: [H, W] tensor (integer class labels)
-        alpha: Deformation magnitude
-        sigma: Gaussian smoothing sigma for displacement field
+        alpha: Maximum displacement at the control points, in pixels
+        grid_size: Control points per side (fewer = smoother deformation)
         p: Probability of applying
-        
+
     Returns:
         Deformed (image, label) pair
     """
     if random.random() > p:
         return image, label
-    
+
     _, h, w = image.shape
-    
-    # Create random displacement field at lower resolution for efficiency
-    grid_size = max(h // 8, 4)
-    
-    # Random displacements
-    dx = torch.randn(1, 1, grid_size, grid_size, device=image.device) * (alpha / h)
-    dy = torch.randn(1, 1, grid_size, grid_size, device=image.device) * (alpha / w)
-    
-    # Smooth by upsampling (acts as Gaussian smoothing)
-    dx = F.interpolate(dx, size=(h, w), mode='bilinear', align_corners=False)
-    dy = F.interpolate(dy, size=(h, w), mode='bilinear', align_corners=False)
-    
+    dev = image.device
+
+    # Control-point displacements in pixels, converted to normalised [-1, 1]
+    # coordinates (align_corners=True: one pixel = 2 / (size - 1))
+    dx = (torch.rand(1, 1, grid_size, grid_size, device=dev) * 2 - 1) * alpha * 2 / max(w - 1, 1)
+    dy = (torch.rand(1, 1, grid_size, grid_size, device=dev) * 2 - 1) * alpha * 2 / max(h - 1, 1)
+    dx = F.interpolate(dx, size=(h, w), mode='bicubic', align_corners=True)
+    dy = F.interpolate(dy, size=(h, w), mode='bicubic', align_corners=True)
+
     # Create sampling grid
     grid_y, grid_x = torch.meshgrid(
-        torch.linspace(-1, 1, h, device=image.device),
-        torch.linspace(-1, 1, w, device=image.device),
+        torch.linspace(-1, 1, h, device=dev),
+        torch.linspace(-1, 1, w, device=dev),
         indexing='ij'
     )
-    
-    grid = torch.stack([grid_x, grid_y], dim=-1).unsqueeze(0)  # [1, H, W, 2]
-    grid = grid + torch.stack([dx.squeeze(), dy.squeeze()], dim=-1).unsqueeze(0)
-    
+    grid = torch.stack([grid_x + dx[0, 0], grid_y + dy[0, 0]], dim=-1).unsqueeze(0)  # [1, H, W, 2]
+
     # Apply to image (bilinear)
     image_deformed = F.grid_sample(
-        image.unsqueeze(0), grid, mode='bilinear', 
-        padding_mode='border', align_corners=False
+        image.unsqueeze(0), grid, mode='bilinear',
+        padding_mode='border', align_corners=True
     ).squeeze(0)
-    
+
     # Apply to label (nearest neighbor to preserve class indices)
     label_deformed = F.grid_sample(
         label.unsqueeze(0).unsqueeze(0).float(), grid, mode='nearest',
-        padding_mode='border', align_corners=False
+        padding_mode='border', align_corners=True
     ).squeeze(0).squeeze(0).long()
-    
+
     return image_deformed, label_deformed
 
 
@@ -131,18 +128,16 @@ def random_scale_crop(
         image_out = image_scaled[:, top:top+h, left:left+w]
         label_out = label_scaled[top:top+h, left:left+w]
     else:
-        # Pad with zeros (background)
-        pad_h = h - new_h
-        pad_w = w - new_w
-        pad_top = pad_h // 2
-        pad_left = pad_w // 2
-        
-        image_out = F.pad(image_scaled, 
-                         (pad_left, pad_w - pad_left, pad_top, pad_h - pad_top),
-                         mode='constant', value=0)
-        label_out = F.pad(label_scaled,
-                         (pad_left, pad_w - pad_left, pad_top, pad_h - pad_top),
-                         mode='constant', value=0)
+        # Zoom out: random placement on a canvas filled with each channel's
+        # minimum (air; the image is z-scored, so 0 would be mid-grey tissue)
+        # and background label
+        top = random.randint(0, h - new_h)
+        left = random.randint(0, w - new_w)
+        fill = image_scaled.amin(dim=(1, 2), keepdim=True)
+        image_out = fill.expand(-1, h, w).clone()
+        image_out[:, top:top+new_h, left:left+new_w] = image_scaled
+        label_out = torch.zeros((h, w), dtype=label_scaled.dtype, device=label_scaled.device)
+        label_out[top:top+new_h, left:left+new_w] = label_scaled
     
     return image_out, label_out
 
@@ -214,7 +209,7 @@ def apply_augmentation_pipeline(
     
     # Elastic deformation
     if enable_elastic:
-        image, label = elastic_deformation(image, label, alpha=50.0, sigma=5.0, p=0.3)
+        image, label = elastic_deformation(image, label, alpha=8.0, grid_size=6, p=0.3)
     
     # Random scale + crop
     if enable_scale_crop:

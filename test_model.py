@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 def test_asympt():
     """Test AsymPT architecture."""
-    from models import AsymPT, count_parameters
+    from asympt.models import AsymPT, count_parameters
     
     print("="*60)
     print("Testing AsymPT Architecture")
@@ -93,13 +93,11 @@ def test_asympt():
     print("\n" + "="*60)
     print("All tests PASSED! ✓")
     print("="*60)
-    
-    return True
 
 
 def test_hybrid_block():
     """Test Parallel Hybrid Block."""
-    from models import ParallelHybridBlock
+    from asympt.models import ParallelHybridBlock
     
     print("\n" + "="*60)
     print("Testing Parallel Hybrid Block")
@@ -130,7 +128,7 @@ def test_hybrid_block():
 
 def test_dual_swin():
     """Test Dual Swin Block."""
-    from models import DualSwinBlock
+    from asympt.models import DualSwinBlock
     
     print("\n" + "="*60)
     print("Testing Dual Swin Block")
@@ -161,7 +159,7 @@ def test_dual_swin():
 
 def test_decoder():
     """Test AsymPT Decoder."""
-    from models import AFNetDecoder
+    from asympt.models import AFNetDecoder
     
     print("\n" + "="*60)
     print("Testing AsymPT Decoder")
@@ -202,7 +200,7 @@ def test_decoder():
 
 def test_losses():
     """Test loss functions."""
-    from utils import CombinedLoss, DeepSupervisionLoss
+    from asympt.utils import CombinedLoss, DeepSupervisionLoss
     
     print("\n" + "="*60)
     print("Testing Loss Functions")
@@ -234,7 +232,7 @@ def test_losses():
 
 def test_metrics():
     """Test evaluation metrics."""
-    from utils import SegmentationMetrics
+    from asympt.utils import SegmentationMetrics
     
     print("\n" + "="*60)
     print("Testing Metrics")

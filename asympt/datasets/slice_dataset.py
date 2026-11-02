@@ -184,15 +184,23 @@ class SynapseSliceDataset(Dataset):
             label = F.interpolate(label.unsqueeze(0).unsqueeze(0).float(),
                                   size=(new_h, new_w), mode='nearest').squeeze(0).squeeze(0).long()
             if new_h >= H and new_w >= W:
+                # Zoom in: random crop back to H x W
                 y0 = random.randint(0, new_h - H)
                 x0 = random.randint(0, new_w - W)
                 image = image[:, y0:y0+H, x0:x0+W]
                 label = label[y0:y0+H, x0:x0+W]
             else:
-                image = F.interpolate(image.unsqueeze(0), size=(H, W),
-                                      mode='bilinear', align_corners=False).squeeze(0)
-                label = F.interpolate(label.unsqueeze(0).unsqueeze(0).float(),
-                                      size=(H, W), mode='nearest').squeeze(0).squeeze(0).long()
+                # Zoom out: place the shrunken slice at a random offset on an
+                # H x W canvas filled with each channel's minimum (air) and
+                # background label. (Resizing back up would only blur.)
+                y0 = random.randint(0, H - new_h)
+                x0 = random.randint(0, W - new_w)
+                fill = image.amin(dim=(1, 2), keepdim=True)
+                canvas = fill.expand(-1, H, W).clone()
+                canvas[:, y0:y0+new_h, x0:x0+new_w] = image
+                lab = torch.zeros((H, W), dtype=label.dtype)
+                lab[y0:y0+new_h, x0:x0+new_w] = label
+                image, label = canvas, lab
 
         # ── Intensity augmentations (image only) ──
         if random.random() > 0.5:

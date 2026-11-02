@@ -2,9 +2,9 @@
 
 **AsymPT** is a hybrid CNN-Transformer architecture for **medical image segmentation**, designed around the principle of *Asymmetric Parallelism* — strategically placing transformer components only where they provide the most benefit, and CNN components where efficiency matters most.
 
-Benchmarked on the **Synapse Multi-Organ Segmentation** dataset (9 classes), AsymPT achieves state-of-the-art Dice scores with significantly fewer FLOPs than full-transformer alternatives like TransUNet.
+Benchmarked on the **Synapse Multi-Organ Segmentation** dataset (8 organs + background), with far fewer parameters and FLOPs than full-transformer alternatives like TransUNet.
 
-> **Latest Stable Run (v6 Protocol):** Mean Dice **88.44%** on the Synapse validation set — best checkpoint from epoch 128 (trained through epoch 178 on a single NVIDIA Tesla T4).
+> **Results status:** the clean retrain (`AsymPT_Retrain.ipynb`: model selection on held-out training volumes, test set scored once, per-case 3D Dice) is in progress. The 87.88% / 88.44% figures from earlier runs were inflated — see [Performance](#performance).
 
 ---
 
@@ -39,25 +39,26 @@ AsymPT processes input images (224×224) through a staged hybrid pipeline:
 
 ## Performance
 
-### Comparison with SOTA
+### Evaluation protocol
 
-| Model | Mean Dice | HD95 (mm) | Parameters | FLOPs | Memory |
-|---|---|---|---|---|---|
-| U-Net | 76.85% | 39.70 | 31M | 58B | 6 GB |
-| TransUNet | 77.48% | 31.69 | 105M | 106B | 12 GB |
-| Swin-UNet | 79.13% | 21.55 | 27M | 5.9B | 4 GB |
-| **AsymPT (v3)** | 87.88% | — | ~17.7M | 28B | ~8 GB |
-| **AsymPT (v6 - Latest Run)** | **88.44%** | — | **~18.5M** | **28B** | **~8 GB** |
+All reported numbers come from `asympt/utils/eval3d.py`: single-pass `model(x)` (no test-time augmentation), slices stacked per case, **per-case 3D Dice** and **HD95 in voxels**, organs 1–8, on the 12 standard test volumes. Scores are given at the 224² model grid and at the native 512² label grid (predictions upsampled with nearest neighbour, as in TransUNet); the native-resolution Dice is the one comparable with published numbers.
 
-AsymPT targets the best efficiency-performance tradeoff: higher Dice than Swin-UNet and TransUNet at far lower FLOPs and parameter footprints.
+### Published baselines (TransUNet protocol)
 
-### Latest Stable Run — Synapse Validation (v6 Run)
+| Model | Mean Dice | Parameters | FLOPs |
+|---|---|---|---|
+| U-Net | 76.85% | 31M | 58B |
+| TransUNet | 77.48% | 105M | 106B |
+| Swin-UNet | 79.13% | 27M | 5.9B |
+| **AsymPT** | *clean retrain pending* | 20.1M | 30.0B |
 
-**Hardware:** NVIDIA Tesla T4 (single GPU, Kaggle)  
-**Training:** 178 epochs (early stopped, patience=50; best checkpoint epoch 128) · batch size 12  
-**Config:** `lr=3e-4`, `encoder_lr_scale=0.1`, `warmup_epochs=15`, single-cycle cosine annealing (`eta_min=1e-5`), AMP, EMA ($\beta=0.999$), soft sqrt class frequency weighting (`[0.7, 2.0]`), Boundary Loss ($w=0.5$).
+### Earlier figures (superseded, not comparable)
 
-| Organ | Dice Score (v6 Run) | Previous v3 Score | Delta |
+The 87.88% (v3) and 88.44% (v6) "Mean Dice" figures below were **slice-pooled** 2D Dice that counted slices where an organ is absent from both prediction and label as Dice = 1, and the checkpoints were **selected on the test set**. Those runs also trained with the ImageNet encoder weights accidentally re-initialised. Under the 3D per-case protocol the old epoch-214 checkpoint scores 73.38 ± 11.01 Dice (still test-selected, reference only). They are kept here only as a record of the development history.
+
+**v6 run (historical):** Tesla T4 · 178 epochs (best checkpoint epoch 128) · batch size 12 · `lr=3e-4`, `encoder_lr_scale=0.1`, `warmup_epochs=15`, cosine to `eta_min=1e-5`, AMP, EMA ($\beta=0.999$), soft sqrt class weights (`[0.7, 2.0]`), Boundary Loss ($w=0.5$).
+
+| Organ | Slice-pooled Dice (v6, inflated) | Previous v3 (inflated) | Delta |
 |---|---|---|---|
 | Background | 99.51% | 99.45% | +0.06 pp |
 | Aorta | 87.18% | 87.59% | -0.41 pp |
@@ -70,7 +71,7 @@ AsymPT targets the best efficiency-performance tradeoff: higher Dice than Swin-U
 | Stomach | 85.61% | 84.87% | **+0.74 pp** |
 | **Mean (excl. bg)** | **88.44%** | **87.88%** | **+0.56 pp** |
 
-> Best checkpoint: `best_model_epoch_128.pth` — Val Mean Dice: **0.8844 (88.44%)**
+> Historical checkpoint `best_model_epoch_128.pth`: slice-pooled 0.8844 (not a per-case 3D score).
 
 ---
 
@@ -79,7 +80,8 @@ AsymPT targets the best efficiency-performance tradeoff: higher Dice than Swin-U
 ```
 AsymPT/
 ├── AGENTS.md                   # Strict academic research evaluation constraints (No TTA rule)
-├── AsymPT_Workflow.ipynb       # End-to-end Kaggle training & benchmark workflow notebook
+├── AsymPT_Retrain.ipynb        # Clean retrain: held-out selection, test set scored once
+├── AsymPT_Workflow.ipynb       # Earlier Kaggle training & benchmark workflow notebook
 ├── Demo_Segmentation.ipynb     # Interactive demonstration notebook
 ├── configs/
 │   └── config.yaml             # Training hyperparameters
@@ -91,28 +93,31 @@ AsymPT/
 │   ├── EVALUATION_AND_BENCHMARKS.md # Evaluation protocols and benchmark results
 │   ├── API_REFERENCE.md        # Complete symbol-by-symbol code reference
 │   └── TECHNICAL_DIARY.md      # Chronological engineering diary (Phases 1–7)
-├── models/
-│   ├── __init__.py
-│   ├── asympt.py                 # Full model definition + get_parameter_groups()
-│   ├── parallel_hybrid_block.py  # Core CNN-Transformer parallel block + Gated Fusion
-│   ├── dual_swin_block.py        # Swin Transformer bottleneck (6 blocks) + GCV
-│   ├── decoder.py                # AFNetDecoder with attention gates & multi-skips
-│   └── encoder.py                # EfficientNet-B3 encoder wrapper
-├── datasets/
-│   ├── __init__.py
-│   └── synapse.py                # SynapseDataset + CachedSynapseDataset + DataModule
-├── utils/
-│   ├── __init__.py
-│   ├── augmentation.py           # Elastic deformation, scale-crop, cutout
-│   ├── ema.py                    # Exponential Moving Average model wrapper
-│   ├── losses.py                 # CombinedLoss (Dice + CE + Focal + Boundary) + DeepSupervision
-│   ├── metrics.py                # Dice, HD95 (per-class + mean)
-│   ├── tta.py                    # Test-Time Augmentation utilities
-│   └── visualization.py          # Organ-colored overlays, error maps, per-slice metrics
-├── train.py                      # Full training pipeline with AMP, EMA, early stopping
-├── evaluate.py                   # Evaluation with per-class and per-sample metrics
-├── inference.py                  # Inference on NIfTI, PNG, NPY, NPZ images
-├── test_model.py                 # Model unit tests
+├── asympt/                       # The installable package (pip install git+...)
+│   ├── models/
+│   │   ├── asympt.py             # Full model definition + get_parameter_groups()
+│   │   ├── parallel_hybrid_block.py  # Core CNN-Transformer parallel block + Gated Fusion
+│   │   ├── dual_swin_block.py    # Swin Transformer bottleneck (6 blocks) + GCV
+│   │   ├── decoder.py            # AFNetDecoder with attention gates & multi-skips
+│   │   └── encoder.py            # EfficientNet-B3 encoder wrapper
+│   ├── datasets/
+│   │   ├── synapse.py            # CachedSynapseDataset (train.py) + class names
+│   │   └── slice_dataset.py      # SynapseSliceDataset, Adj3, held-out split helpers
+│   └── utils/
+│       ├── augmentation.py       # Elastic deformation, scale-crop, cutout
+│       ├── ema.py                # EMA of parameters and BatchNorm buffers
+│       ├── eval3d.py             # Shared per-case 3D scorer (224² and native 512²)
+│       ├── finetune.py           # Fine-tuning loop with held-out selection
+│       ├── train_scratch.py      # Resumable, time-budgeted from-scratch training
+│       ├── losses.py             # CombinedLoss (Dice + CE + Focal + Boundary) + DeepSupervision
+│       ├── metrics.py            # Slice-level Dice / HD95 (training monitor)
+│       ├── profiling.py          # Stage-wise parameter / FLOP table
+│       └── visualization.py      # Organ-colored overlays, error maps, per-slice metrics
+├── tests/                        # pytest suite
+├── train.py                      # Training script (AMP, EMA, held-out 3D validation)
+├── evaluate.py                   # Per-case 3D evaluation of a checkpoint (no TTA)
+├── inference.py                  # Inference on NIfTI volumes and PNG / NPY / NPZ images
+├── test_model.py                 # Model smoke tests
 ├── requirements.txt
 ├── setup.py
 └── README.md
@@ -172,10 +177,12 @@ python evaluate.py \
   --save_predictions
 ```
 
+Scoring is the shared protocol in `asympt/utils/eval3d.py`: single-pass `model(x)` (no TTA), per-case 3D Dice (%) and HD95 in voxels ("vox"), at 224² and at the native 512² label grid. `--input rep|adj3` and `--post base|lcc|cc_frac_0.2|cc_frac_0.1|selective_lcc` select the input mode and post-processing.
+
 Outputs:
-- `per_sample_results.csv` — per-image Dice and HD95 for every class
-- `overall_metrics.txt` — mean Dice, mean HD95, per-class breakdown
-- `predictions/` — visualizations (if `--save_predictions`)
+- `summary.csv` — one row per resolution (`224`, `native`): headline Dice / HD95 (vox) with std over cases, plus per-organ means
+- `per_case_224.csv`, `per_case_native.csv` — per-case, per-organ Dice and HD95 (vox)
+- `predictions/` — predicted label volumes `<case>.npy` (if `--save_predictions`)
 
 ### Demonstration
 
@@ -225,7 +232,7 @@ $$\mathcal{L}_{\text{DS}} = 1.0 \cdot \mathcal{L}_{\text{main}} + 0.4 \cdot \mat
 
 ## Recommended Hyperparameters
 
-Based on the latest v6 stable run (**88.44% Mean Dice**):
+The v6 recipe (used by `train.py` defaults and the clean retrain, which trains 150 epochs without early stopping):
 
 | Hyperparameter | Value | Notes |
 |---|---|---|

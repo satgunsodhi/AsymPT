@@ -17,21 +17,21 @@
 - **Architectural Exploration:** Investigated how to capture both fine-grained organ boundary contours and global inter-organ spatial relationships without incurring the computational cost of full-scale 2D/3D self-attention (e.g., TransUNet’s 105M params).
 - **Naming & Identity:** Settled on the formal name **AsymPT** (*Asymmetric Parallel Transformer*) to denote the compute allocation asymmetry: confining transformer attention strictly to the bottleneck resolution ($28\times 28$, $1/8$ scale) while keeping high-resolution pyramids purely convolutional.
 - **Pylance & Type-Safety Roadblocks:**
-  - Encountered strict IDE type warnings and potential runtime `NoneType` errors in [models/decoder.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py) and [models/asympt.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py) when passing optional skip-connection tensors.
-  - In [datasets/synapse.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/datasets/synapse.py), `scipy.ndimage.zoom` was implicitly casting resized CT slices to `float64`, causing PyTorch dtype mismatch warnings with single-precision model weights.
+  - Encountered strict IDE type warnings and potential runtime `NoneType` errors in [asympt/models/decoder.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/decoder.py) and [asympt/models/asympt.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/asympt.py) when passing optional skip-connection tensors.
+  - In [asympt/datasets/synapse.py](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py), `scipy.ndimage.zoom` was implicitly casting resized CT slices to `float64`, causing PyTorch dtype mismatch warnings with single-precision model weights.
   - Segmentation target masks loaded from `.h5` / `.npz` slices had unsigned integer types, triggering cross-entropy loss exceptions requiring explicit `torch.long` targets.
 
 #### 🔧 What Was Changed (The Resolution)
-- **[`models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py)**: Implemented the master `AsymPT` architecture. Configured `EfficientNet-B3` encoder to extract multi-scale feature maps:
+- **[`asympt/models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/asympt.py)**: Implemented the master `AsymPT` architecture. Configured `EfficientNet-B3` encoder to extract multi-scale feature maps:
   $$\mathcal{F} = \{F_1 \in \mathbb{R}^{40 \times 112 \times 112}, F_2 \in \mathbb{R}^{48 \times 28 \times 28}, F_3 \in \mathbb{R}^{136 \times 14 \times 14}, F_4 \in \mathbb{R}^{384 \times 14 \times 14}\}$$
-- **[`models/parallel_hybrid_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/parallel_hybrid_block.py)** & **[`models/dual_swin_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/dual_swin_block.py)**: Constructed the parallel bottleneck containing dual pathways:
+- **[`asympt/models/parallel_hybrid_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/parallel_hybrid_block.py)** & **[`asympt/models/dual_swin_block.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/dual_swin_block.py)**: Constructed the parallel bottleneck containing dual pathways:
   1. *Axial Multi-Head Self-Attention* (factorized row/column attention for continuous anatomical edges).
   2. *Dual Swin Transformer Blocks* (shifted-window self-attention with relative position bias).
   3. *Gated Residual Fusion* combining CNN and transformer features via learnable channel-wise gating:
      $$F_{\text{fused}} = F_{\text{CNN}} + \sigma(W_g [F_{\text{CNN}}, F_{\text{Trans}}]) \odot F_{\text{Trans}}$$
-- **[`models/decoder.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py)**: Built `AFNetDecoder` with transposed convolution upsampling, convolutional residual blocks, and deep supervision auxiliary output heads at $56\times 56$ and $112\times 112$.
-- **[`datasets/synapse.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/datasets/synapse.py)**: Hardened dataset loading: forced CT image tensors to `torch.float32`, segmentation masks to `torch.long`, and standardized window clipping ($[-125, 275]\text{ HU}$).
-- **[`inference.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/inference.py)**, **[`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)**, & **[`utils/metrics.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/metrics.py)**: Refactored function signatures with explicit type annotations (`Optional[torch.Tensor]`, `Dict[str, float]`).
+- **[`asympt/models/decoder.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/decoder.py)**: Built `AFNetDecoder` with transposed convolution upsampling, convolutional residual blocks, and deep supervision auxiliary output heads at $56\times 56$ and $112\times 112$.
+- **[`asympt/datasets/synapse.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py)**: Hardened dataset loading: forced CT image tensors to `torch.float32`, segmentation masks to `torch.long`, and standardized window clipping ($[-125, 275]\text{ HU}$).
+- **[`inference.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/inference.py)**, **[`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)**, & **[`asympt/utils/metrics.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/metrics.py)**: Refactored function signatures with explicit type annotations (`Optional[torch.Tensor]`, `Dict[str, float]`).
 - **`setup.py` & `.gitignore`**: Initialized Python package distribution and ignored cache directories.
 - **Git Commits:** `27f16a7`, `b61cc7c`, `597166b`, `550f7d7`, `e3796d2`, `b3862d7`.
 
@@ -68,12 +68,12 @@
 - **Error Map Generation:** Discussed methods to visually distinguish False Positives (over-segmentation) from False Negatives (under-segmentation) on validation CT slices.
 
 #### 🔧 What Was Changed (The Resolution)
-- **[`utils/augmentation.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/augmentation.py)**: Created dedicated medical augmentation routines:
+- **[`asympt/utils/augmentation.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py)**: Created dedicated medical augmentation routines:
   - `elastic_deform`: Non-rigid elastic transformation via displacement field smoothing.
   - `random_scale_crop`: Random spatial zoom $[0.8, 1.2]$ with boundary reflection.
   - `cutout`: Context-erasing augmentation forcing reliance on anatomical surrounding context.
-- **[`utils/losses.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/losses.py)**: Added `label_smoothing` parameter to cross-entropy loss to prevent overconfident softmax distributions on ambiguous organ margins.
-- **[`utils/visualization.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/utils/visualization.py)**:
+- **[`asympt/utils/losses.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/losses.py)**: Added `label_smoothing` parameter to cross-entropy loss to prevent overconfident softmax distributions on ambiguous organ margins.
+- **[`asympt/utils/visualization.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/visualization.py)**:
   - Added `visualize_predictions_grid`: Displays multi-panel comparisons (Raw CT, Ground Truth, AsymPT Prediction, Pixel-level Error Difference Map).
   - Added `compute_sample_dice`: Computes sample-level individual organ Dice metrics for immediate visualization inspection.
 - **Git Commits:** `1ef8d73`, `8e207b4`, `4e7b398`.
@@ -117,7 +117,7 @@
 #### 🧗 What Was Attempted (The Journey)
 - **Diagnosing the CPU Bottleneck:**
   - Training speed on Kaggle/Colab (4 vCPUs) collapsed when running advanced augmentations: GPU utilization dropped to ~35–40%, with GPU cores idling while waiting for CPU workers.
-  - *Root Cause 1:* `datasets/synapse.py` was opening `.h5`/`.npz` disk files and calling `scipy.ndimage.zoom` repeatedly on every `__getitem__` call across workers.
+  - *Root Cause 1:* `asympt/datasets/synapse.py` was opening `.h5`/`.npz` disk files and calling `scipy.ndimage.zoom` repeatedly on every `__getitem__` call across workers.
   - *Root Cause 2:* The dense pixel-level Gaussian displacement field in `elastic_deform` was taking ~60ms per slice on CPU.
   - *Root Cause 3:* Setting `num_workers=8` on 4 vCPUs caused heavy CPU context-switching lockups.
 - **Class Weights Tensor Device Runtime Crash:**
@@ -125,11 +125,11 @@
     `RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!`
 
 #### 🔧 What Was Changed (The Resolution)
-- **[`datasets/synapse.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/datasets/synapse.py)**: Implemented `CachedSynapseDataset`. Pre-loads, normalizes, and resizes all 2,211 training slices into RAM as PyTorch tensors during initialization. Reduced `__getitem__` to zero disk I/O and instant in-memory tensor indexing.
-- **[`models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py)**:
+- **[`asympt/datasets/synapse.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py)**: Implemented `CachedSynapseDataset`. Pre-loads, normalizes, and resizes all 2,211 training slices into RAM as PyTorch tensors during initialization. Reduced `__getitem__` to zero disk I/O and instant in-memory tensor indexing.
+- **[`asympt/models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/asympt.py)**:
   - **$F_4$ Context Fusion:** Fused deepest $14\times 14$ ($C=384$) semantic encoder features into $F_3$ ($28\times 28$) via $1\times 1$ conv and bilinear upsampling before feeding the Parallel Hybrid Block:
     $$F_3^{\text{fused}} = F_3 + \sigma(W_{\text{gate}}[F_3, \text{Up}(F_4)]) \odot \text{Conv}_{1\times 1}(\text{Up}(F_4))$$
-- **[`models/decoder.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/decoder.py)**:
+- **[`asympt/models/decoder.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/decoder.py)**:
   - **$112\times 112$ High-Resolution Direct Skip:** Added a $1\times 1$ projected skip connection from $F_1$ directly into the final decoder stage to recover fine micro-boundary spatial gradients.
 - **[`train.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/train.py)** & **[`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)**:
   - Added **Exponential Moving Average (EMA)** shadow weights ($\beta=0.999$) tracking model parameters:

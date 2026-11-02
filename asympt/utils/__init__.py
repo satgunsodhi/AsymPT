@@ -29,7 +29,7 @@ from .augmentation import (
     apply_augmentation_pipeline
 )
 from .ema import EMAModel
-from .tta import predict_with_tta, predict_with_tta_argmax
+# No test-time augmentation helpers: all reported metrics are single-pass model(x) (AGENTS.md).
 
 __all__ = [
     # Losses
@@ -59,8 +59,5 @@ __all__ = [
     'apply_augmentation_pipeline',
     # EMA
     'EMAModel',
-    # TTA
-    'predict_with_tta',
-    'predict_with_tta_argmax',
 ]
 

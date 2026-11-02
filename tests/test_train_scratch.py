@@ -2,7 +2,7 @@ import pytest
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from utils.train_scratch import WarmupEMA, soft_class_weights, train_scratch
+from asympt.utils.train_scratch import WarmupEMA, soft_class_weights, train_scratch
 
 
 class _Toy(Dataset):
@@ -91,6 +91,15 @@ def test_complete_run_is_not_trained_again(tmp_path):
     s = train_scratch(_net(), tr, va, _ce, torch.device('cpu'), out_dir=tmp_path, tag='c', **KW)
     assert s['status'] == 'complete' and s['epoch'] == 6
     assert (tmp_path / 'c_last.pth').stat().st_mtime_ns == before
+
+
+def test_complete_run_returns_trained_weights(tmp_path):
+    tr, va = _loaders()
+    train_scratch(_net(), tr, va, _ce, torch.device('cpu'), out_dir=tmp_path, tag='w', **KW)
+    fresh = _net()
+    train_scratch(fresh, tr, va, _ce, torch.device('cpu'), out_dir=tmp_path, tag='w', **KW)
+    saved = torch.load(tmp_path / 'w_last.pth', weights_only=False)['model_state_dict']
+    assert all(torch.equal(v, saved[k]) for k, v in fresh.state_dict().items())
 
 
 def test_schedule_mismatch_refused(tmp_path):

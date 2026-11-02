@@ -21,20 +21,33 @@ Usage:
 
 import torch
 import torch.nn as nn
-from typing import Optional
-from copy import deepcopy
+from typing import Iterator, Optional, Tuple
+
+
+def ema_tensors(model: nn.Module) -> Iterator[Tuple[str, torch.Tensor]]:
+    """(name, tensor) pairs an EMA tracks: trainable parameters and all buffers.
+
+    Buffers (BatchNorm running mean / var / num_batches_tracked) are included so
+    that EMA weights are evaluated with matching normalisation statistics.
+    """
+    for name, p in model.named_parameters():
+        if p.requires_grad:
+            yield name, p
+    for name, b in model.named_buffers():
+        yield name, b
 
 
 class EMAModel:
     """
-    Exponential Moving Average of model parameters.
+    Exponential Moving Average of model parameters and BatchNorm buffers.
     
-    Maintains shadow parameters: θ_ema = decay * θ_ema + (1 - decay) * θ_model
+    Maintains shadow tensors: theta_ema = decay * theta_ema + (1 - decay) * theta_model
+    for floating-point parameters / buffers; integer buffers are copied.
     
     Args:
         model: The model whose parameters to track
         decay: EMA decay rate (higher = smoother, 0.999 is typical)
-        warmup_steps: Number of steps before EMA starts (uses copy until then)
+        warmup_steps: Number of steps over which the decay ramps up linearly from 0
     """
     
     def __init__(
@@ -48,15 +61,9 @@ class EMAModel:
         self.warmup_steps = warmup_steps
         self.step_count = 0
         
-        # Store shadow (EMA) parameters
-        self.shadow_params = {}
-        # Store backup of original parameters (for restore)
+        # Shadow (EMA) tensors and a backup of the live ones (for restore)
+        self.shadow_params = {name: t.detach().clone() for name, t in ema_tensors(model)}
         self.backup_params = {}
-        
-        # Initialize shadow as copy of current model
-        for name, param in model.named_parameters():
-            if param.requires_grad:
-                self.shadow_params[name] = param.data.clone()
     
     def get_decay(self) -> float:
         """Get current decay rate (ramps up during warmup)."""
@@ -68,7 +75,7 @@ class EMAModel:
     @torch.no_grad()
     def update(self, model: Optional[nn.Module] = None):
         """
-        Update EMA parameters.
+        Update EMA tensors.
         Call this after each optimizer step.
         """
         if model is not None:
@@ -76,32 +83,35 @@ class EMAModel:
         decay = self.get_decay()
         self.step_count += 1
         
-        for name, param in self.model.named_parameters():
-            if param.requires_grad and name in self.shadow_params:
-                self.shadow_params[name].mul_(decay).add_(
-                    param.data, alpha=1.0 - decay
-                )
+        for name, t in ema_tensors(self.model):
+            s = self.shadow_params.get(name)
+            if s is None:
+                continue
+            if s.is_floating_point():
+                s.mul_(decay).add_(t.detach().to(s.dtype), alpha=1.0 - decay)
+            else:
+                s.copy_(t.detach())
     
     def apply_shadow(self, model: Optional[nn.Module] = None):
         """
-        Load EMA parameters into model (for evaluation).
-        Backs up current parameters so they can be restored.
+        Load EMA tensors into model (for evaluation).
+        Backs up current tensors so they can be restored.
         """
         target_model = model if model is not None else self.model
         self.backup_params = {}
-        for name, param in target_model.named_parameters():
-            if param.requires_grad and name in self.shadow_params:
-                self.backup_params[name] = param.data.clone()
-                param.data.copy_(self.shadow_params[name])
+        for name, t in ema_tensors(target_model):
+            if name in self.shadow_params:
+                self.backup_params[name] = t.data.clone()
+                t.data.copy_(self.shadow_params[name].to(device=t.device, dtype=t.dtype))
     
     def restore(self, model: Optional[nn.Module] = None):
         """
-        Restore original (training) parameters after evaluation.
+        Restore original (training) tensors after evaluation.
         """
         target_model = model if model is not None else self.model
-        for name, param in target_model.named_parameters():
-            if param.requires_grad and name in self.backup_params:
-                param.data.copy_(self.backup_params[name])
+        for name, t in ema_tensors(target_model):
+            if name in self.backup_params:
+                t.data.copy_(self.backup_params[name])
         self.backup_params = {}
     
     def state_dict(self):

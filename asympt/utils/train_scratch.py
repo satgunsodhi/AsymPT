@@ -34,18 +34,12 @@ _HELD_KEYS = ('dice', 'dice_std', 'hd95', 'hd95_std', 'case_ids')
 
 
 class WarmupEMA(ConstantEMA):
-    """The baseline notebook EMA: decay_t = min(decay, (1 + t) / (10 + t)), t = update count."""
+    """The baseline notebook EMA: decay_t = min(decay, (1 + t) / (10 + t)), t = update count.
+
+    Parameters and BN buffers are both tracked (see ConstantEMA)."""
 
     def current_decay(self) -> float:
         return min(self.decay, (1 + self.step_count) / (10 + self.step_count))
-
-    @torch.no_grad()
-    def update(self, model):
-        self.step_count += 1
-        d = self.current_decay()
-        for name, p in model.named_parameters():
-            if name in self.shadow:
-                self.shadow[name].mul_(d).add_(p.detach().float(), alpha=1 - d)
 
 
 def soft_class_weights(labels: Iterable[torch.Tensor], num_classes: int = 9,
@@ -177,6 +171,7 @@ def train_scratch(model, train_loader, val_loader, criterion, device, *,
             st[k] = ck[k]
         st['last_held'] = ck.get('heldout'); st['abort_checked'] = ck.get('abort_checked', False)
         if st['complete']:
+            model.load_state_dict(ck['model_state_dict'])   # caller gets the trained weights
             pd.DataFrame(st['history']).to_csv(log_path, index=False)
             log(f'✓ {tag}: already complete ({epochs} epochs); not training again')
             return _summary('complete')
@@ -200,7 +195,9 @@ def train_scratch(model, train_loader, val_loader, criterion, device, *,
         n_done = len(durations)
         pause = max_epochs_this_session is not None and n_done >= max_epochs_this_session
         if deadline is not None:
-            est = 1.15 * max(durations[-3:]) if durations else 0.0
+            # First epoch of a resumed session: use the durations logged in earlier sessions
+            recent = durations[-3:] or [h['epoch_s'] for h in st['history'][-3:] if h.get('epoch_s')]
+            est = 1.15 * max(recent) if recent else 0.0
             pause = pause or clock() + est + save_reserve_s > deadline
         if pause:
             if n_done:
@@ -236,14 +233,18 @@ def train_scratch(model, train_loader, val_loader, criterion, device, *,
                 scaler.scale(loss).backward()
                 scaler.unscale_(optimizer)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+                scale_before = scaler.get_scale()
                 scaler.step(optimizer)
                 scaler.update()
+                stepped = scaler.get_scale() >= scale_before   # step skipped on inf/NaN grads
             else:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
                 optimizer.step()
+                stepped = True
             scheduler.step()
-            ema.update(model)
+            if stepped:
+                ema.update(model)
             loss_acc += float(loss.detach()); loss_n += 1
 
         row = {'epoch': epoch, 'train_loss': round(loss_acc / max(1, loss_n), 4),

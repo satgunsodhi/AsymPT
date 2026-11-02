@@ -19,7 +19,7 @@ Welcome to the comprehensive technical documentation for **AsymPT** (*Asymmetric
 
 ## ⚡ Quick Navigation
 
-- **Model Architecture Definition:** [`models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/models/asympt.py)
+- **Model Architecture Definition:** [`asympt/models/asympt.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/models/asympt.py)
 - **Training Hyperparameter Configuration:** [`configs/config.yaml`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/configs/config.yaml)
 - **Training Entry Point:** [`train.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/train.py)
 - **Evaluation Entry Point:** [`evaluate.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py)

@@ -14,6 +14,9 @@ Protocol
     - both present                   -> medpy dc / hd95
 * HD95 is in VOXELS at the 224x224 in-plane resolution (no spacing). Label it
   "(vox)", never "mm".
+* `score_native()` scores the same predictions after nearest-neighbour
+  upsampling to the stored label resolution (512x512 for Synapse), as in
+  TransUNet's evaluation; use it when comparing with published Dice.
 * Headline aggregate: nanmean over ALL valid (case, organ) values.
   Spread: std over the per-case means (nanmean over organs per case),
   ddof=1, i.e. across the n cases (12 on the test set).
@@ -60,17 +63,26 @@ def predict_cases(model: torch.nn.Module, loader, device) -> Tuple[Dict[str, np.
     pred_sl, gt_sl = defaultdict(list), defaultdict(list)
     for batch in loader:
         x = batch['image'].to(device, non_blocking=True)
-        p = torch.argmax(model(x)['seg'], dim=1).cpu().numpy().astype(np.uint8)
-        g = batch['label']
-        g = (g.cpu().numpy() if torch.is_tensor(g) else np.asarray(g)).astype(np.uint8)
-        slices = batch['slice']
-        slices = slices.tolist() if torch.is_tensor(slices) else list(slices)
-        for k, cid in enumerate(batch['case']):
-            pred_sl[cid].append((int(slices[k]), p[k]))
-            gt_sl[cid].append((int(slices[k]), g[k]))
+        collect_slices(pred_sl, gt_sl, batch, torch.argmax(model(x)['seg'], dim=1))
     if was_training:
         model.train()
+    return stack_cases(pred_sl, gt_sl)
 
+
+def collect_slices(pred_sl, gt_sl, batch, pred: torch.Tensor) -> None:
+    """Append one batch of (slice index, 2D map) pairs to per-case lists."""
+    p = pred.cpu().numpy().astype(np.uint8)
+    g = batch['label']
+    g = (g.cpu().numpy() if torch.is_tensor(g) else np.asarray(g)).astype(np.uint8)
+    slices = batch['slice']
+    slices = slices.tolist() if torch.is_tensor(slices) else list(slices)
+    for k, cid in enumerate(batch['case']):
+        pred_sl[cid].append((int(slices[k]), p[k]))
+        gt_sl[cid].append((int(slices[k]), g[k]))
+
+
+def stack_cases(pred_sl, gt_sl) -> Tuple[Dict[str, np.ndarray], Dict[str, np.ndarray]]:
+    """Per-case lists of (slice index, 2D map) -> (Z, H, W) volumes sorted by slice index."""
     P, G = {}, {}
     for cid in sorted(pred_sl):
         order = sorted(range(len(pred_sl[cid])), key=lambda i: pred_sl[cid][i][0])
@@ -247,23 +259,105 @@ def per_case_frame(res: Dict):
 
 
 def load_ema_checkpoint(model: torch.nn.Module, ckpt_path, device='cpu') -> Dict:
-    """Load `model_state_dict`, then overwrite parameters with the EMA shadow.
+    """Load `model_state_dict`, then overwrite parameters (and BN buffers, when
+    the EMA tracked them) with the EMA shadow.
 
-    Accepts both EMA layouts used in this repo ('shadow' from the notebook EMA,
-    'shadow_params' from utils.ema.EMAModel). Returns the checkpoint dict.
+    Accepts both EMA layouts used in this repo ('shadow' from ConstantEMA /
+    WarmupEMA, 'shadow_params' from asympt.utils.ema.EMAModel). Older
+    checkpoints hold parameters only; their buffers stay as in the model state.
+    Returns the checkpoint dict with '_ema_params_applied' / '_ema_buffers_applied'.
     """
+    # Own training checkpoint (history / RNG / config), so the full pickle is needed
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
     model.load_state_dict(ckpt['model_state_dict'])
     ema_state = ckpt.get('ema_state_dict') or {}
     shadow = ema_state.get('shadow', ema_state.get('shadow_params', {}))
-    n = 0
+    n_p = n_b = 0
     with torch.no_grad():
         for name, p in model.named_parameters():
             if name in shadow:
                 p.data.copy_(shadow[name].to(device=p.device, dtype=p.dtype))
-                n += 1
-    ckpt['_ema_params_applied'] = n
+                n_p += 1
+        for name, b in model.named_buffers():
+            if name in shadow:
+                b.data.copy_(shadow[name].to(device=b.device, dtype=b.dtype))
+                n_b += 1
+    ckpt['_ema_params_applied'] = n_p
+    ckpt['_ema_buffers_applied'] = n_b
     return ckpt
+
+
+def model_kwargs_from_checkpoint(checkpoint: Dict) -> Dict:
+    """AsymPT constructor arguments recorded in a checkpoint ('args' from
+    train.py, 'config' from train_scratch / finetune); defaults otherwise."""
+    cfg = dict(checkpoint.get('config') or {})
+    cfg.update(checkpoint.get('args') or {})
+    kw = {'num_classes': cfg.get('num_classes', 9),
+          'img_size': cfg.get('img_size', 224),
+          'swin_num_blocks': cfg.get('swin_num_blocks', 6)}
+    for key in ('hybrid_out_channels', 'bottleneck_channels', 'decoder_channels', 'dropout_rate'):
+        if key in cfg:
+            kw[key] = list(cfg[key]) if key == 'decoder_channels' else cfg[key]
+    return kw
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Native-resolution scoring (TransUNet protocol)
+# ─────────────────────────────────────────────────────────────────────────────
+def load_native_labels(vol_dir, cases: Optional[Iterable[str]] = None) -> Dict[str, np.ndarray]:
+    """Ground-truth label volumes at their stored resolution (e.g. Z x 512 x 512).
+
+    Reads `<case>.npy.h5` / `<case>.h5` files (dataset 'label') from `vol_dir`.
+    """
+    import os
+    import h5py
+    keep = None if cases is None else set(cases)
+    out = {}
+    for fname in sorted(os.listdir(vol_dir)):
+        if not fname.endswith('.h5'):
+            continue
+        cid = fname.replace('.npy.h5', '').replace('.h5', '')
+        if keep is not None and cid not in keep:
+            continue
+        with h5py.File(os.path.join(vol_dir, fname), 'r') as f:
+            out[cid] = f['label'][:].astype(np.uint8)
+    return out
+
+
+def to_native_resolution(P: Dict[str, np.ndarray], G_native: Dict[str, np.ndarray],
+                         post: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> Dict[str, np.ndarray]:
+    """Upsample (Z, h, w) predictions to the native (Z, H, W) label grid.
+
+    Post-processing (if any) runs at the prediction resolution first, then each
+    slice is resized with nearest neighbour exactly as in TransUNet's
+    test_single_volume: `scipy.ndimage.zoom(pred, (H / h, W / w), order=0)`.
+    """
+    out = {}
+    for cid, pv in P.items():
+        if cid not in G_native:
+            raise ValueError(f'{cid}: no native label volume')
+        pv = post(pv) if post is not None else pv
+        Z, H, W = G_native[cid].shape
+        if pv.shape[0] != Z:
+            raise ValueError(f'{cid}: {pv.shape[0]} predicted slices vs {Z} native slices')
+        if pv.shape[1:] == (H, W):
+            out[cid] = pv
+            continue
+        up = ndimage.zoom(pv, (1, H / pv.shape[1], W / pv.shape[2]), order=0)
+        if up.shape != (Z, H, W):   # guard against rounding in zoom's output shape
+            raise ValueError(f'{cid}: zoom produced {up.shape}, expected {(Z, H, W)}')
+        out[cid] = up.astype(np.uint8)
+    return out
+
+
+def score_native(P: Dict[str, np.ndarray], G_native: Dict[str, np.ndarray],
+                 post: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> Dict:
+    """score() after upsampling predictions to the native label resolution.
+
+    Dice is then comparable with published TransUNet-protocol numbers; HD95 is
+    in voxels of the native grid (TransUNet's medpy hd95 call passes no spacing).
+    """
+    return score(to_native_resolution(P, G_native, post=post), G_native)
 
 
 def check_eval_loader(loader) -> None:

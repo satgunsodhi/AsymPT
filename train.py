@@ -17,21 +17,25 @@ import random
 from datetime import datetime
 from pathlib import Path
 
+import copy
+from collections import defaultdict
+
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
-from torch.cuda.amp import GradScaler, autocast
+from torch.utils.data import DataLoader, Subset
 from torch.utils.tensorboard import SummaryWriter
 from tqdm import tqdm
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from models import AsymPT, count_parameters
-from datasets import CachedSynapseDataset
-from utils import (
-    CombinedLoss, 
+from asympt.models import AsymPT, count_parameters
+from asympt.datasets import CachedSynapseDataset
+from asympt.datasets.slice_dataset import pick_val_cases, case_to_indices
+from asympt.utils import (
+    CombinedLoss,
     DeepSupervisionLoss,
     compute_boundary_warmup_scale,
     SegmentationMetrics,
@@ -40,6 +44,7 @@ from utils import (
     plot_training_curves,
     save_predictions_batch
 )
+from asympt.utils.eval3d import collect_slices, stack_cases, score
 
 
 def set_seed(seed: int = 42):
@@ -54,6 +59,15 @@ def set_seed(seed: int = 42):
     torch.backends.cudnn.benchmark = True
 
 
+def _explicit_options(parser: argparse.ArgumentParser, args_list=None) -> set:
+    """Destinations of the options actually present on the command line."""
+    probe = copy.deepcopy(parser)
+    for action in probe._actions:
+        action.default = argparse.SUPPRESS
+        action.required = False
+    return set(vars(probe.parse_args(args=args_list)))
+
+
 def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
     """
     Parse command line arguments, load YAML config, and apply keyword overrides.
@@ -66,7 +80,9 @@ def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
     
     # Data arguments
     parser.add_argument('--data_dir', type=str, default='./data/synapse',
-                        help='Path to dataset directory')
+                        help='Dataset directory (train_npz/ or train/ inside it, or the slice files themselves)')
+    parser.add_argument('--val_cases', type=int, default=3,
+                        help='Without a val/ folder: number of training cases held out for validation')
     parser.add_argument('--config', type=str, default=None,
                         help='Path to config YAML file')
     parser.add_argument('--img_size', type=int, default=224,
@@ -75,10 +91,18 @@ def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
     # Model arguments
     parser.add_argument('--num_classes', type=int, default=9,
                         help='Number of segmentation classes')
-    parser.add_argument('--pretrained', action='store_true', default=True,
-                        help='Use pretrained encoder')
+    parser.add_argument('--pretrained', action=argparse.BooleanOptionalAction, default=True,
+                        help='Use ImageNet-pretrained encoder (--no-pretrained to disable)')
     parser.add_argument('--swin_num_blocks', type=int, default=6,
                         help='Number of Swin Transformer blocks in bottleneck')
+    parser.add_argument('--hybrid_out_channels', type=int, default=128,
+                        help='Channels of the parallel hybrid block')
+    parser.add_argument('--bottleneck_channels', type=int, default=256,
+                        help='Channels of the Swin bottleneck')
+    parser.add_argument('--decoder_channels', type=int, nargs=4, default=[256, 128, 64, 32],
+                        help='Decoder channel progression (4 values)')
+    parser.add_argument('--dropout_rate', type=float, default=0.1,
+                        help='Dropout2d rate on hybrid and bottleneck features')
     
     # Training arguments
     parser.add_argument('--epochs', type=int, default=350,
@@ -107,8 +131,8 @@ def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
                         help='Epoch when boundary loss reaches full weight')
     parser.add_argument('--label_smoothing', type=float, default=0.05,
                         help='Label smoothing for CE loss')
-    parser.add_argument('--deep_supervision', action='store_true', default=True,
-                        help='Use deep supervision')
+    parser.add_argument('--deep_supervision', action=argparse.BooleanOptionalAction, default=True,
+                        help='Use deep supervision (--no-deep_supervision to disable)')
     parser.add_argument('--class_weight_min', type=float, default=0.7,
                         help='Minimum clamp for class frequency weights')
     parser.add_argument('--class_weight_max', type=float, default=2.0,
@@ -119,8 +143,8 @@ def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
                         help='Number of data loading workers')
     parser.add_argument('--seed', type=int, default=42,
                         help='Random seed')
-    parser.add_argument('--amp', action='store_true', default=True,
-                        help='Use automatic mixed precision')
+    parser.add_argument('--amp', action=argparse.BooleanOptionalAction, default=True,
+                        help='Use automatic mixed precision on CUDA (--no-amp to disable)')
     parser.add_argument('--grad_clip', type=float, default=1.0,
                         help='Gradient clipping norm')
     
@@ -131,8 +155,9 @@ def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
                         help='EMA warmup steps (linear ramp)')
     
     # Augmentation arguments
-    parser.add_argument('--advanced_augmentation', action='store_true', default=True,
-                        help='Use advanced augmentation (elastic, scale-crop, cutout)')
+    parser.add_argument('--advanced_augmentation', action=argparse.BooleanOptionalAction, default=True,
+                        help='Use advanced augmentation: elastic, scale-crop, cutout '
+                             '(--no-advanced_augmentation to disable)')
     
     # LR scheduler arguments
     parser.add_argument('--scheduler', type=str, default='cosine',
@@ -170,11 +195,11 @@ def get_args(args_list: list = None, **kwargs) -> argparse.Namespace:
         with open(args.config, 'r') as f:
             config = yaml.safe_load(f) or {}
         
-        defaults = {action.dest: action.default for action in parser._actions if action.dest != 'help'}
-        
-        # Apply YAML values (allowing explicit CLI args to retain precedence)
+        # Apply YAML values; options given explicitly on the command line keep
+        # precedence even when their value equals the default
+        explicit = _explicit_options(parser, args_list)
         for key, value in config.items():
-            if not hasattr(args, key) or getattr(args, key) == defaults.get(key):
+            if key not in explicit:
                 setattr(args, key, value)
     
     # Apply direct programmatic keyword overrides
@@ -250,33 +275,51 @@ class Trainer:
             self._load_checkpoint(args.resume)
     
     def _init_data(self):
-        """Initialize data loaders with RAM-cached dataset."""
+        """Initialize data loaders with RAM-cached dataset.
+
+        Training slices come from data_dir/train_npz, data_dir/train or
+        data_dir itself (first that exists). Validation uses data_dir/val when
+        it exists; otherwise `val_cases` training volumes are held out with the
+        same draw as AsymPT_Retrain.ipynb (`pick_val_cases`, seed = args.seed).
+        Validation never falls back to the training slices or the test set.
+        """
         print(f"\nInitializing data from {self.args.data_dir}...")
-        
-        # Use CachedSynapseDataset for 3-5x faster data loading
-        train_dir = os.path.join(self.args.data_dir, 'train')
+
+        train_dir = next((d for d in (os.path.join(self.args.data_dir, 'train_npz'),
+                                      os.path.join(self.args.data_dir, 'train'))
+                          if os.path.isdir(d)), self.args.data_dir)
         val_dir = os.path.join(self.args.data_dir, 'val')
-        
-        # Fall back to single dir if train/val subdirs don't exist
-        if not os.path.exists(train_dir):
-            train_dir = self.args.data_dir
-        if not os.path.exists(val_dir):
-            val_dir = self.args.data_dir
-        
-        self.train_dataset = CachedSynapseDataset(
+
+        # CachedSynapseDataset keeps every slice in RAM (3-5x faster loading)
+        full_train = CachedSynapseDataset(
             data_dir=train_dir,
             img_size=self.args.img_size,
             augment=True,
             use_advanced_augmentation=self.args.advanced_augmentation
         )
-        
-        self.val_dataset = CachedSynapseDataset(
-            data_dir=val_dir,
-            img_size=self.args.img_size,
-            augment=False
-        )
-        
-        from torch.utils.data import DataLoader
+
+        if os.path.isdir(val_dir):
+            self.train_dataset = full_train
+            self.train_indices = list(range(len(full_train)))
+            self.val_dataset = CachedSynapseDataset(
+                data_dir=val_dir,
+                img_size=self.args.img_size,
+                augment=False
+            )
+            print(f"  Validation: {val_dir}")
+        else:
+            plain = copy.copy(full_train)          # shares the cached tensors
+            plain.augment = False
+            val_cases, seed_used, _, _ = pick_val_cases(plain, n=self.args.val_cases, seed=self.args.seed)
+            c2i = case_to_indices(plain)
+            self.train_indices = [i for c in sorted(c2i) if c not in val_cases for i in c2i[c]]
+            val_indices = [i for c in val_cases for i in c2i[c]]
+            self.train_dataset = Subset(full_train, self.train_indices)
+            self.val_dataset = Subset(plain, val_indices)
+            self.val_case_ids = list(val_cases)
+            print(f"  No val/ folder: holding out training cases {val_cases} (seed {seed_used})")
+        self._train_labels = [full_train.labels[i] for i in self.train_indices]
+
         self.train_loader = DataLoader(
             self.train_dataset,
             batch_size=self.args.batch_size,
@@ -306,7 +349,11 @@ class Trainer:
         self.model = AsymPT(
             num_classes=self.args.num_classes,
             pretrained=self.args.pretrained,
+            hybrid_out_channels=self.args.hybrid_out_channels,
+            bottleneck_channels=self.args.bottleneck_channels,
+            decoder_channels=list(self.args.decoder_channels),
             use_deep_supervision=self.args.deep_supervision,
+            dropout_rate=self.args.dropout_rate,
             img_size=self.args.img_size,
             swin_num_blocks=self.args.swin_num_blocks
         )
@@ -374,8 +421,9 @@ class Trainer:
             milestones=[self.args.warmup_epochs]
         )
         
-        # Mixed precision
-        self.scaler = GradScaler() if self.args.amp else None
+        # Mixed precision (CUDA only)
+        self.use_amp = bool(self.args.amp and self.device.type == 'cuda')
+        self.scaler = torch.amp.GradScaler('cuda') if self.use_amp else None
     
     def _init_loss(self):
         """Initialize loss function with focal loss, label smoothing, and class weights."""
@@ -412,10 +460,8 @@ class Trainer:
         num_classes = self.args.num_classes
         class_counts = torch.zeros(num_classes, dtype=torch.float64)
         
-        for i in range(len(self.train_dataset)):
-            label = self.train_dataset.labels[i]
-            for c in range(num_classes):
-                class_counts[c] += (label == c).sum().item()
+        for label in self._train_labels:   # training slices only (no held-out cases)
+            class_counts += torch.bincount(label.flatten(), minlength=num_classes)[:num_classes].double()
         
         total_pixels = class_counts.sum()
         class_freq = class_counts / total_pixels
@@ -438,14 +484,12 @@ class Trainer:
     
     def _init_metrics(self):
         """Initialize metrics."""
+        # Training: cheap slice-level Dice only (HD95 per step is too slow).
+        # Validation: per-case 3D score from utils.eval3d (see validate()).
         self.train_metrics = SegmentationMetrics(
             num_classes=self.args.num_classes,
-            include_background=False
-        )
-        
-        self.val_metrics = SegmentationMetrics(
-            num_classes=self.args.num_classes,
-            include_background=False
+            include_background=False,
+            compute_hd95=False
         )
     
     def _init_logging(self):
@@ -468,7 +512,9 @@ class Trainer:
             'optimizer_state_dict': self.optimizer.state_dict(),
             'scheduler_state_dict': self.scheduler.state_dict(),
             'ema_state_dict': self.ema.state_dict(),
-            'best_dice': self.best_dice,
+            'scaler_state_dict': self.scaler.state_dict() if self.scaler is not None else None,
+            'best_dice': float(self.best_dice),
+            'patience_counter': self.patience_counter,
             'history': self.history,
             'args': vars(self.args)
         }
@@ -488,11 +534,15 @@ class Trainer:
         """Load checkpoint (including EMA state)."""
         print(f"\nLoading checkpoint from {path}...")
         
-        checkpoint = torch.load(path, map_location=self.device)
-        
+        # Own checkpoint (contains history / args), so the full pickle is needed
+        checkpoint = torch.load(path, map_location=self.device, weights_only=False)
+
         self.model.load_state_dict(checkpoint['model_state_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
         self.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+        if self.scaler is not None and checkpoint.get('scaler_state_dict'):
+            self.scaler.load_state_dict(checkpoint['scaler_state_dict'])
+        self.patience_counter = checkpoint.get('patience_counter', 0)
         
         if 'ema_state_dict' in checkpoint:
             self.ema.load_state_dict(checkpoint['ema_state_dict'])
@@ -502,7 +552,7 @@ class Trainer:
         self.best_dice = checkpoint['best_dice']
         self.history = checkpoint.get('history', self.history)
         
-        print(f"  Resumed from epoch {self.start_epoch}, best Dice: {self.best_dice:.4f}")
+        print(f"  Resumed from epoch {self.start_epoch}, best held-out Dice: {self.best_dice:.2f}")
     
     def train_epoch(self, epoch: int) -> dict:
         """Train for one epoch."""
@@ -531,9 +581,9 @@ class Trainer:
             labels = batch['label'].to(self.device)
             
             self.optimizer.zero_grad()
-            
+
             # Forward pass with mixed precision
-            with autocast(enabled=self.args.amp):
+            with torch.amp.autocast('cuda', enabled=self.use_amp):
                 outputs = self.model(images)
                 
                 if self.args.deep_supervision:
@@ -555,9 +605,13 @@ class Trainer:
                         self.args.grad_clip
                     )
                 
+                scale_before = self.scaler.get_scale()
                 self.scaler.step(self.optimizer)
                 self.scaler.update()
+                # The scaler skips the step (and lowers the scale) on inf/NaN grads
+                stepped = self.scaler.get_scale() >= scale_before
             else:
+                stepped = True
                 loss.backward()
                 
                 if self.args.grad_clip > 0:
@@ -568,8 +622,9 @@ class Trainer:
                 
                 self.optimizer.step()
             
-            # Update EMA after each optimizer step
-            self.ema.update()
+            # Update EMA after each optimizer step that actually ran
+            if stepped:
+                self.ema.update()
             
             # Update metrics
             with torch.no_grad():
@@ -591,35 +646,35 @@ class Trainer:
     
     @torch.no_grad()
     def validate(self, epoch: int) -> dict:
-        """Validate model using EMA shadow weights."""
+        """Validate with EMA shadow weights: single-pass model(x), per-case 3D
+        Dice (%) / HD95 (vox) from utils.eval3d.score on the validation volumes."""
         # Swap to EMA weights for validation
         self.ema.apply_shadow()
         self.model.eval()
-        self.val_metrics.reset()
-        
+
         loss_meter = AverageMeter('loss')
-        
+        pred_sl, gt_sl = defaultdict(list), defaultdict(list)
+
         pbar = tqdm(self.val_loader, desc=f'Epoch {epoch+1}/{self.args.epochs} [Val]')
-        
+
         for batch_idx, batch in enumerate(pbar):
             images = batch['image'].to(self.device)
             labels = batch['label'].to(self.device)
-            
+
             # Forward pass
-            with autocast(enabled=self.args.amp):
+            with torch.amp.autocast('cuda', enabled=self.use_amp):
                 outputs = self.model(images)
-                
+
                 if self.args.deep_supervision:
                     losses = self.criterion(outputs, labels)
                 else:
                     losses = self.criterion(outputs['seg'], labels)
-                
+
                 loss = losses['total']
-            
-            # Update metrics
+
             pred = torch.argmax(outputs['seg'], dim=1)
-            self.val_metrics.update(pred, labels)
-            
+            collect_slices(pred_sl, gt_sl, batch, pred)
+
             loss_meter.update(loss.item(), images.size(0))
             
             # Save some predictions for visualization
@@ -632,14 +687,13 @@ class Trainer:
                     epoch
                 )
         
-        # Compute metrics
-        metrics = self.val_metrics.compute()
-        metrics['loss'] = loss_meter.avg
-        
         # Restore training weights after validation
         self.ema.restore()
-        
-        return metrics
+
+        res = score(*stack_cases(pred_sl, gt_sl))
+        return {'dice': res['dice'], 'dice_std': res['dice_std'],
+                'hd95': res['hd95'], 'hd95_std': res['hd95_std'],
+                'loss': loss_meter.avg}
     
     def train(self):
         """Full training loop."""
@@ -661,18 +715,22 @@ class Trainer:
             
             # Log metrics
             epoch_time = time.time() - start_time
-            train_dice = train_metrics.get('mean_dice', 0)
-            val_dice = val_metrics.get('mean_dice', 0)
-            
+            # Both in %: train = slice-level Dice (augmented batches, monitoring only),
+            # val = per-case 3D Dice on the validation volumes (used for selection)
+            train_dice = float(train_metrics.get('mean_dice', 0.0)) * 100.0
+            val_dice = float(val_metrics['dice'])
+
             print(f"\nEpoch {epoch+1}/{self.args.epochs} ({epoch_time:.1f}s)")
-            print(f"  Train - Loss: {train_metrics['loss']:.4f}, Dice: {train_dice:.4f}")
-            print(f"  Val   - Loss: {val_metrics['loss']:.4f}, Dice: {val_dice:.4f}")
+            print(f"  Train - Loss: {train_metrics['loss']:.4f}, slice Dice: {train_dice:.2f}%")
+            print(f"  Val   - Loss: {val_metrics['loss']:.4f}, 3D Dice: {val_dice:.2f} ± "
+                  f"{val_metrics['dice_std']:.2f}%, HD95: {val_metrics['hd95']:.2f} (vox)")
             
             # TensorBoard logging
             self.writer.add_scalar('Loss/train', train_metrics['loss'], epoch)
             self.writer.add_scalar('Loss/val', val_metrics['loss'], epoch)
             self.writer.add_scalar('Dice/train', train_dice, epoch)
             self.writer.add_scalar('Dice/val', val_dice, epoch)
+            self.writer.add_scalar('HD95_vox/val', val_metrics['hd95'], epoch)
             self.writer.add_scalar('LR', self.optimizer.param_groups[0]['lr'], epoch)
             
             # Update history
@@ -686,7 +744,7 @@ class Trainer:
             if is_best:
                 self.best_dice = val_dice
                 self.patience_counter = 0
-                print(f"  New best model! Dice: {val_dice:.4f}")
+                print(f"  New best model! Held-out 3D Dice: {val_dice:.2f}%")
             else:
                 self.patience_counter += 1
             
@@ -710,7 +768,7 @@ class Trainer:
         
         print("\n" + "="*60)
         print(f"Training complete!")
-        print(f"Best validation Dice: {self.best_dice:.4f}")
+        print(f"Best held-out 3D Dice: {self.best_dice:.2f}%")
         print(f"Results saved to: {self.output_dir}")
         print("="*60)
         

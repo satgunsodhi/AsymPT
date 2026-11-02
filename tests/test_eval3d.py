@@ -4,7 +4,7 @@ import torch
 from medpy.metric.binary import dc, hd95
 from torch.utils.data import DataLoader, Dataset
 
-from utils.eval3d import (keep_cc_frac, keep_largest_cc, predict_cases, score,
+from asympt.utils.eval3d import (keep_cc_frac, keep_largest_cc, predict_cases, score,
                           selective_lcc)
 
 

@@ -15,6 +15,7 @@ from typing import Callable, Dict, Optional
 import numpy as np
 import torch
 
+from .ema import ema_tensors
 from .eval3d import predict_cases, score
 
 # Checkpoints that must never be written by this module.
@@ -22,39 +23,48 @@ PROTECTED_CHECKPOINTS = ('best_model_epoch_214.pth', 'checkpoint_epoch_350.pth')
 
 
 class ConstantEMA:
-    """EMA of parameters with a constant decay (no warm-up).
+    """EMA of parameters and BN buffers with a constant decay (no warm-up).
 
-    Initialised from the model's current parameters (here: the loaded EMA
-    weights of the baseline), so the shadow starts at the baseline and moves
-    away from it at rate (1 - decay) per step. Same storage layout as the
-    notebook EMA ('shadow', fp32).
+    Initialised from the model's current state (here: the loaded EMA weights
+    of the baseline), so the shadow starts there and moves away from it at
+    rate (1 - decay) per step. Floating-point tensors are averaged in fp32;
+    integer buffers (num_batches_tracked) are copied. Storage layout: 'shadow'.
     """
 
     def __init__(self, model: torch.nn.Module, decay: float = 0.999):
         self.decay = decay
         self.step_count = 0
-        self.shadow = {k: v.detach().clone().float()
-                       for k, v in model.named_parameters() if v.requires_grad}
+        self.shadow = {k: (v.detach().clone().float() if v.is_floating_point() else v.detach().clone())
+                       for k, v in ema_tensors(model)}
         self.backup = {}
+
+    def current_decay(self) -> float:
+        return self.decay
 
     @torch.no_grad()
     def update(self, model):
         self.step_count += 1
-        for name, p in model.named_parameters():
-            if name in self.shadow:
-                self.shadow[name].mul_(self.decay).add_(p.detach().float(), alpha=1 - self.decay)
+        d = self.current_decay()
+        for name, t in ema_tensors(model):
+            s = self.shadow.get(name)
+            if s is None:
+                continue
+            if s.is_floating_point():
+                s.mul_(d).add_(t.detach().float(), alpha=1 - d)
+            else:
+                s.copy_(t.detach())
 
     def apply_shadow(self, model):
         self.backup = {}
-        for name, p in model.named_parameters():
+        for name, t in ema_tensors(model):
             if name in self.shadow:
-                self.backup[name] = p.data.clone()
-                p.data.copy_(self.shadow[name].to(p.dtype))
+                self.backup[name] = t.data.clone()
+                t.data.copy_(self.shadow[name].to(device=t.device, dtype=t.dtype))
 
     def restore(self, model):
-        for name, p in model.named_parameters():
+        for name, t in ema_tensors(model):
             if name in self.backup:
-                p.data.copy_(self.backup[name])
+                t.data.copy_(self.backup[name])
         self.backup = {}
 
     def state_dict(self):
@@ -268,14 +278,18 @@ def finetune(model, train_loader, val_loader, criterion, device, *,
                 scaler.scale(loss).backward()
                 scaler.unscale_(optimizer)
                 torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+                scale_before = scaler.get_scale()
                 scaler.step(optimizer)
                 scaler.update()
+                stepped = scaler.get_scale() >= scale_before   # step skipped on inf/NaN grads
             else:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
                 optimizer.step()
+                stepped = True
             scheduler.step()
-            ema.update(model)
+            if stepped:
+                ema.update(model)
             loss_acc += float(loss.detach()); loss_n += 1
 
         if epoch % val_every != 0 and epoch != epochs:
