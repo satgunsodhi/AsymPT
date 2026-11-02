@@ -15,6 +15,20 @@ import torch.nn.functional as F
 from typing import Dict, Optional, List
 
 
+_EDT_POOL = None
+
+
+def _edt_pool():
+    """Shared thread pool for distance transforms (SciPy releases the GIL in the EDT)."""
+    global _EDT_POOL
+    if _EDT_POOL is None:
+        import os
+        from concurrent.futures import ThreadPoolExecutor
+        n = min(8, os.cpu_count() or 1)
+        _EDT_POOL = ThreadPoolExecutor(max_workers=n) if n > 1 else False
+    return _EDT_POOL or None
+
+
 class DiceLoss(nn.Module):
     """
     Dice Loss for multi-class segmentation.
@@ -167,54 +181,72 @@ class BoundaryLoss(nn.Module):
         self.num_classes = num_classes
         self.include_background = include_background
     
+    @staticmethod
+    def _signed_distance(mask):
+        """Signed distance map of a boolean mask, normalised to [-1, 1] (None if trivial)."""
+        from scipy.ndimage import distance_transform_edt
+        import numpy as np
+        m = mask.astype(np.float64)
+        if m.sum() == 0 or m.sum() == m.size:
+            return None
+        pos_dist = distance_transform_edt(1 - m)
+        neg_dist = distance_transform_edt(m)
+        signed_dist = pos_dist - neg_dist          # negative inside, positive outside
+        max_val = max(pos_dist.max(), neg_dist.max(), 1e-8)
+        return signed_dist / max_val
+
     @torch.no_grad()
     def _compute_distance_maps(self, target: torch.Tensor) -> torch.Tensor:
         """
         Compute distance transform maps for each class in the target.
-        
-        Uses the Euclidean distance transform to create a signed distance map
-        where pixels inside the region have negative values and pixels outside
-        have positive values.
-        
+
+        Signed distance per class: negative inside the region, positive outside,
+        normalised to [-1, 1]; an absent class is all +1, a full-image class all -1.
+
+        Speed (results unchanged):
+          * The last result is reused when called again with the *same* target
+            tensor object (DeepSupervisionLoss calls the base loss once per head
+            with one target). The cache holds a reference to that tensor, so a
+            new batch is always a different object and is recomputed.
+          * Classes that `forward` does not use (background when
+            include_background=False) are filled with +1 instead of computed.
+          * The per-(sample, class) transforms run on a thread pool.
+
         Args:
             target: Ground truth labels [B, H, W]
-            
+
         Returns:
             Distance maps [B, C, H, W]
         """
-        from scipy.ndimage import distance_transform_edt
         import numpy as np
-        
+        cached = getattr(self, '_dist_cache', None)
+        if cached is not None and cached[0] is target and cached[1] == target._version:
+            return cached[2]
+
         B, H, W = target.shape
-        dist_maps = torch.zeros(B, self.num_classes, H, W, 
-                                dtype=torch.float32, device=target.device)
-        
         target_np = target.cpu().numpy()
-        
-        for b in range(B):
-            for c in range(self.num_classes):
-                mask = (target_np[b] == c).astype(np.float64)
-                
-                if mask.sum() == 0:
-                    # No pixels of this class — all positive distance
-                    dist_maps[b, c] = 1.0
-                elif mask.sum() == mask.size:
-                    # All pixels are this class — all negative distance
-                    dist_maps[b, c] = -1.0
-                else:
-                    # Compute signed distance transform
-                    pos_dist = distance_transform_edt(1 - mask)
-                    neg_dist = distance_transform_edt(mask)
-                    
-                    # Signed distance: negative inside, positive outside
-                    signed_dist = pos_dist - neg_dist
-                    
-                    # Normalize to [-1, 1] range for stability
-                    max_val = max(pos_dist.max(), neg_dist.max(), 1e-8)
-                    signed_dist = signed_dist / max_val
-                    
-                    dist_maps[b, c] = torch.from_numpy(signed_dist).float()
-        
+        start_class = 0 if self.include_background else 1
+        out = np.ones((B, self.num_classes, H, W), dtype=np.float32)
+        jobs = [(b, c) for b in range(B) for c in range(start_class, self.num_classes)]
+
+        def _one(job):
+            b, c = job
+            mask = target_np[b] == c
+            if not mask.any():
+                return                               # absent: all +1
+            if mask.all():
+                out[b, c] = -1.0
+                return
+            out[b, c] = self._signed_distance(mask)
+
+        pool = _edt_pool()
+        if pool is None:
+            for j in jobs:
+                _one(j)
+        else:
+            list(pool.map(_one, jobs))
+        dist_maps = torch.from_numpy(out).to(target.device)
+        self._dist_cache = (target, target._version, dist_maps)
         return dist_maps
     
     def forward(
