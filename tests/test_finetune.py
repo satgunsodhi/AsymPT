@@ -110,3 +110,19 @@ def test_schedule_shape():
     assert lrs[19][1] == pytest.approx(1e-4)       # end of 2-epoch warm-up = peak
     assert lrs[-1][1] == pytest.approx(1e-5, rel=1e-3)
     assert lrs[-1][0] == pytest.approx(1e-6, rel=1e-3)   # encoder floor scaled x0.1
+
+
+def test_rng_state_restore_accepts_non_cpu_tensor_objects():
+    """Regression: on Kaggle the resume checkpoint is loaded with map_location='cuda',
+    which returns the torch RNG state on the GPU; _set_rng_state must move it to CPU."""
+    from utils.finetune import _rng_state, _set_rng_state
+
+    class _OnDevice(torch.Tensor):  # stand-in for a CUDA tensor: .cpu() is the only valid path
+        pass
+
+    s = _rng_state()
+    expected = torch.rand(3)
+    s['torch'] = s['torch'].as_subclass(_OnDevice)
+    torch.rand(5)                      # advance the generator
+    _set_rng_state(s)
+    assert torch.equal(torch.rand(3), expected)
