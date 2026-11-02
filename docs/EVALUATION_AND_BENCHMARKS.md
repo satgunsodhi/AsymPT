@@ -56,7 +56,7 @@ Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ cl
 > They are slice-pooled 2D Dice in which a slice with an organ absent from both prediction and label counts as Dice = 1,
 > the checkpoints were selected on the test volumes, and those runs trained with the ImageNet encoder weights
 > accidentally re-initialised. Under the per-case 3D protocol (`asympt/utils/eval3d.py`) the old epoch-214 checkpoint
-> scores 73.38 ± 11.01 Dice (still test-selected, reference only). Clean numbers come from `AsymPT_Retrain.ipynb`
+> scores 73.38 ± 11.01 Dice (still test-selected, reference only). Clean numbers come from `AsymPT_Workflow.ipynb`
 > (held-out selection, test set scored once, Dice at the native 512² grid for the published comparison).
 
 ---

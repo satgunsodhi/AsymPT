@@ -280,7 +280,7 @@ class Trainer:
         Training slices come from data_dir/train_npz, data_dir/train or
         data_dir itself (first that exists). Validation uses data_dir/val when
         it exists; otherwise `val_cases` training volumes are held out with the
-        same draw as AsymPT_Retrain.ipynb (`pick_val_cases`, seed = args.seed).
+        same draw as AsymPT_Workflow.ipynb (`pick_val_cases`, seed = args.seed).
         Validation never falls back to the training slices or the test set.
         """
         print(f"\nInitializing data from {self.args.data_dir}...")

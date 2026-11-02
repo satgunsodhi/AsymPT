@@ -4,7 +4,7 @@
 
 Benchmarked on the **Synapse Multi-Organ Segmentation** dataset (8 organs + background), with far fewer parameters and FLOPs than full-transformer alternatives like TransUNet.
 
-> **Results status:** the clean retrain (`AsymPT_Retrain.ipynb`: model selection on held-out training volumes, test set scored once, per-case 3D Dice) is in progress. The 87.88% / 88.44% figures from earlier runs were inflated — see [Performance](#performance).
+> **Results status:** the clean retrain (`AsymPT_Workflow.ipynb`: model selection on held-out training volumes, test set scored once, per-case 3D Dice) is in progress. The 87.88% / 88.44% figures from earlier runs were inflated — see [Performance](#performance).
 
 ---
 
@@ -80,9 +80,7 @@ The 87.88% (v3) and 88.44% (v6) "Mean Dice" figures below were **slice-pooled** 
 ```
 AsymPT/
 ├── AGENTS.md                   # Strict academic research evaluation constraints (No TTA rule)
-├── AsymPT_Retrain.ipynb        # Clean retrain: held-out selection, test set scored once
-├── AsymPT_Workflow.ipynb       # Earlier Kaggle training & benchmark workflow notebook
-├── Demo_Segmentation.ipynb     # Interactive demonstration notebook
+├── AsymPT_Workflow.ipynb       # The paper notebook: clean retrain, test scoring, Table IV, Figure 2
 ├── configs/
 │   └── config.yaml             # Training hyperparameters
 ├── docs/                       # Comprehensive documentation suite
@@ -184,11 +182,9 @@ Outputs:
 - `per_case_224.csv`, `per_case_native.csv` — per-case, per-organ Dice and HD95 (vox)
 - `predictions/` — predicted label volumes `<case>.npy` (if `--save_predictions`)
 
-### Demonstration
+### Paper notebook
 
-An interactive demonstration of the model's capabilities is available in `Demo_Segmentation.ipynb`. This notebook loads pre-trained model weights, runs inference on sample data, and comprehensively visualizes multi-organ segmentation results along with overlays and per-slice metrics.
-
-The full end-to-end training workflow, including the latest stable v6 run configuration and cloud artifact synchronization, is documented in `AsymPT_Workflow.ipynb`.
+`AsymPT_Workflow.ipynb` is the single end-to-end notebook behind the paper (run on Kaggle, T4). It installs this package from GitHub, trains the two development models and the final 18-volume model with held-out selection (resumable across 12 h sessions via Google Drive), scores the 12 test volumes once, and writes the results tables (224² and native 512²), per-organ / per-case CSVs, Table IV, baseline margins, the LaTeX row and the Figure 2 panels to `outputs/retrain/`.
 
 ### Inference
 

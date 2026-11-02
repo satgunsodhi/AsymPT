@@ -1,7 +1,7 @@
 """
 AsymPT: from-scratch training in resumable, time-budgeted sessions.
 
-Used by AsymPT_Retrain.ipynb. The recipe is the baseline v6 recipe
+Used by AsymPT_Workflow.ipynb. The recipe is the baseline v6 recipe
 (AdamW, encoder LR x0.1, linear warm-up then cosine, EMA 0.999 with the
 baseline's EMA warm-up, boundary-loss warm-up, AMP, grad-clip 1.0). Kaggle
 sessions are capped at 12 h, so a run is split over sessions:
