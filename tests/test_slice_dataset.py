@@ -73,3 +73,24 @@ def test_pick_val_cases_redraws_on_missing_organ(bases):
     assert 'case0006' not in cases
     assert all(presence[c][o] > 0 for c in cases for o in (2, 3, 4, 6))
     assert attempts[-1][0] == seed_used and attempts[-1][2]
+
+
+def test_mirror_flips_off_never_mirrors(tiny_dir):
+    # A chiral marker (an L shape) is only ever rotated, never reflected, when mirror_flips=False.
+    ds = SynapseSliceDataset(tiny_dir, img_size=32, augment=True, advanced_augment=False,
+                             show_progress=False, mirror_flips=False)
+    lab = torch.zeros(32, 32, dtype=torch.long)
+    lab[4:12, 4] = 1; lab[11, 4:9] = 1
+    rotations = {tuple(torch.rot90(lab, k, dims=[0, 1]).flatten().tolist()) for k in range(4)}
+    img = torch.zeros(3, 32, 32)
+    import random
+    random.seed(0)
+    for _ in range(200):
+        _, out = ds.augment_pair(img.clone(), lab.clone())
+        assert tuple(out.flatten().tolist()) in rotations
+    ds_on = SynapseSliceDataset(tiny_dir, img_size=32, augment=True, advanced_augment=False,
+                                show_progress=False)
+    assert ds_on.mirror_flips and ds_on.without_augmentation().mirror_flips
+    random.seed(0)
+    seen = {tuple(ds_on.augment_pair(img.clone(), lab.clone())[1].flatten().tolist()) for _ in range(200)}
+    assert seen - rotations, 'default augmentation should still mirror'

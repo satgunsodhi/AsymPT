@@ -31,10 +31,14 @@ class SynapseSliceDataset(Dataset):
     """
 
     def __init__(self, data_dir, img_size=224, augment=False, advanced_augment=True,
-                 cases: Sequence[str] = None, show_progress=True):
+                 cases: Sequence[str] = None, show_progress=True, mirror_flips=True):
         self.img_size = img_size
         self.augment = augment
         self.advanced_augment = advanced_augment and augment
+        # Random horizontal / vertical flips mirror the anatomy while the left / right kidney
+        # labels stay put, so the model cannot use body side to tell the kidneys apart.
+        # mirror_flips=False keeps only the 90-degree rotations (which do not mirror).
+        self.mirror_flips = mirror_flips
 
         files = [
             os.path.join(data_dir, f)
@@ -160,10 +164,11 @@ class SynapseSliceDataset(Dataset):
         import torchvision.transforms.functional as TF
 
         # ── Geometric augmentations (applied to both image + label) ──
-        if random.random() > 0.5:
-            image = torch.flip(image, dims=[2]); label = torch.flip(label, dims=[1])
-        if random.random() > 0.5:
-            image = torch.flip(image, dims=[1]); label = torch.flip(label, dims=[0])
+        if getattr(self, 'mirror_flips', True):   # reflections (see __init__); rotations below are kept either way
+            if random.random() > 0.5:
+                image = torch.flip(image, dims=[2]); label = torch.flip(label, dims=[1])
+            if random.random() > 0.5:
+                image = torch.flip(image, dims=[1]); label = torch.flip(label, dims=[0])
         k = random.randint(0, 3)
         if k > 0:
             image = torch.rot90(image, k, dims=[1, 2])

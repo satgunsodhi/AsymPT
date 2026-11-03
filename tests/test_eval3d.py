@@ -161,3 +161,21 @@ def test_predict_cases_sorts_by_slice():
         assert P[c].shape == (5, 8, 8)
         assert [int(P[c][z, 0, 0]) for z in range(5)] == [0, 1, 2, 3, 4]
         assert np.array_equal(P[c], G[c])
+
+
+def test_parallel_scoring_matches_serial():
+    rng = np.random.default_rng(3)
+    P, G = {}, {}
+    for k in range(4):
+        g = _vol((8, 20, 20)); p = _vol((8, 20, 20))
+        for c in (1, 3, 4, 6):
+            z, y, x = rng.integers(1, 5), rng.integers(1, 12), rng.integers(1, 12)
+            g[z:z + 3, y:y + 5, x:x + 5] = c
+            p[z:z + 3, y + 1:y + 6, x:x + 5] = c
+        p[0, 0:2, 0:2] = 4 if k % 2 else 0          # a distant false positive in some cases
+        P[f'c{k}'], G[f'c{k}'] = p, g
+    a = score(P, G)
+    b = score(P, G, workers=2)
+    for key in ('per_case_dice', 'per_case_hd'):
+        np.testing.assert_array_equal(a[key], b[key])
+    assert a['dice'] == b['dice'] and a['hd95_std'] == b['hd95_std'] and a['case_ids'] == b['case_ids']

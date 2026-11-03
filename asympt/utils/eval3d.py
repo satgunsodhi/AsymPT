@@ -158,13 +158,35 @@ def _case_organ_metrics(pm: np.ndarray, gm: np.ndarray) -> Tuple[float, float]:
     return float(dc(pm, gm)), float(hd95(pm, gm))
 
 
+def _case_metrics(pv: np.ndarray, gv: np.ndarray):
+    """(Dice, HD95) for organs 1..8 of one case (module level so worker processes can import it)."""
+    return [_case_organ_metrics(pv == c, gv == c) for c in ORGANS]
+
+
+def _map_cases(pvs, gvs, workers: int):
+    """_case_metrics over cases, in order; `workers` > 1 runs the cases in separate processes.
+
+    Each value is computed by the same code either way, so the result does not depend on
+    `workers` (only the wall time does: medpy's HD95 is single-threaded and CPU-bound)."""
+    if workers <= 1 or len(pvs) <= 1:
+        return [_case_metrics(pv, gv) for pv, gv in zip(pvs, gvs)]
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor
+    # forkserver / spawn: never fork a parent that holds CUDA or OpenMP state
+    ctx = mp.get_context('forkserver' if 'forkserver' in mp.get_all_start_methods() else 'spawn')
+    with ProcessPoolExecutor(max_workers=min(workers, len(pvs)), mp_context=ctx) as ex:
+        return list(ex.map(_case_metrics, pvs, gvs))
+
+
 def score(P: Dict[str, np.ndarray], G: Dict[str, np.ndarray],
-          post: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> Dict:
+          post: Optional[Callable[[np.ndarray], np.ndarray]] = None, workers: int = 1) -> Dict:
     """Per-case 3D Dice / HD95 (vox) over organs 1..8 (see module docstring).
 
     Args:
         P, G: case_id -> (Z, H, W) label volumes (same keys, same shapes).
         post: optional callable applied to each prediction volume.
+        workers: processes used for the per-case metrics (1 = in this process).
+            Only the speed changes; the numbers are identical.
 
     Returns dict with:
         dice, dice_std, hd95, hd95_std     headline (Dice in %, HD95 in vox)
@@ -177,16 +199,15 @@ def score(P: Dict[str, np.ndarray], G: Dict[str, np.ndarray],
     if sorted(P) != sorted(G):
         raise ValueError(f'P/G case mismatch: {sorted(P)} vs {sorted(G)}')
     case_ids = sorted(P)
-    D = np.full((len(case_ids), len(ORGANS)), np.nan)
-    H = np.full((len(case_ids), len(ORGANS)), np.nan)
-    for i, cid in enumerate(case_ids):
+    pvs, gvs = [], []
+    for cid in case_ids:
         pv, gv = P[cid], G[cid]
         if pv.shape != gv.shape:
             raise ValueError(f'{cid}: shape mismatch {pv.shape} vs {gv.shape}')
-        if post is not None:
-            pv = post(pv)
-        for j, c in enumerate(ORGANS):
-            D[i, j], H[i, j] = _case_organ_metrics(pv == c, gv == c)
+        pvs.append(post(pv) if post is not None else pv)
+        gvs.append(gv)
+    metrics = np.array(_map_cases(pvs, gvs, workers), dtype=float).reshape(len(case_ids), len(ORGANS), 2)
+    D, H = metrics[:, :, 0].copy(), metrics[:, :, 1].copy()
     D *= 100.0
 
     with _quiet_nanmean():
@@ -351,13 +372,13 @@ def to_native_resolution(P: Dict[str, np.ndarray], G_native: Dict[str, np.ndarra
 
 
 def score_native(P: Dict[str, np.ndarray], G_native: Dict[str, np.ndarray],
-                 post: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> Dict:
+                 post: Optional[Callable[[np.ndarray], np.ndarray]] = None, workers: int = 1) -> Dict:
     """score() after upsampling predictions to the native label resolution.
 
     Dice is then comparable with published TransUNet-protocol numbers; HD95 is
     in voxels of the native grid (TransUNet's medpy hd95 call passes no spacing).
     """
-    return score(to_native_resolution(P, G_native, post=post), G_native)
+    return score(to_native_resolution(P, G_native, post=post), G_native, workers=workers)
 
 
 def check_eval_loader(loader) -> None:
