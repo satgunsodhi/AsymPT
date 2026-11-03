@@ -104,6 +104,14 @@ Raw Cached Slice (Image, Label)
     Augmented Training Pair (Image, Label)
 ```
 
+> **Mirror flips and the kidneys.** Horizontal / vertical flips are reflections: they mirror the anatomy while the
+> Left Kidney / Right Kidney labels stay put, so a flipped slice teaches the model that body side does not identify
+> the kidney. The clean retrain v2 showed left/right kidney swaps on the test set for this reason (see
+> `docs/EVALUATION_AND_BENCHMARKS.md` §3.1.1). The slice dataset used by `AsymPT_Workflow.ipynb`
+> (`asympt/datasets/slice_dataset.py`, `SynapseSliceDataset.augment_pair`) therefore has `mirror_flips=True|False`;
+> the v3 run uses `False`, which keeps the 90° rotations (they do not mirror). The default stays `True`, and the
+> separate pipeline in `asympt/utils/augmentation.py` (used by `train.py`) still flips.
+
 ### 4.1 Fast Coarse-Grid Elastic Deformation
 - **Function:** [`elastic_deformation(image, label, alpha=8.0, grid_size=6, p=0.3)`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py)
 - **Method:** Draws displacements uniform in $[-\alpha, \alpha]$ pixels ($\alpha = 8$) on a coarse $6\times 6$ control grid and upsamples them bicubically to $(224\times 224)$, so neighbouring pixels move together (no tearing). Applied to images via bilinear grid sampling and to labels via nearest-neighbor grid sampling.

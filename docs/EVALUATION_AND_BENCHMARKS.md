@@ -50,7 +50,7 @@ Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ cl
 | **U-Net** (Ronneberger et al., 2015) | 76.85% | 39.70 | 31M | 58B | 6 GB |
 | **TransUNet** (Chen et al., 2021) | 77.48% | 31.69 | 105M | 106B | 12 GB |
 | **Swin-UNet** (Cao et al., 2021) | 79.13% | 21.55 | 27M | 5.9B | 4 GB |
-| **AsymPT** | *clean retrain pending* | — | 20.1M | 30.0B | ~8 GB |
+| **AsymPT** (v2 clean retrain, native 512²) | 78.28% | 30.95 **vox** (not mm) | 20.1M | 30.0B | ~8 GB |
 
 > ⚠️ **The 87.88% (v3) and 88.44% (v6) figures in §3.2–3.3 are superseded and must not be compared with the rows above.**
 > They are slice-pooled 2D Dice in which a slice with an organ absent from both prediction and label counts as Dice = 1,
@@ -58,6 +58,52 @@ Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ cl
 > accidentally re-initialised. Under the per-case 3D protocol (`asympt/utils/eval3d.py`) the old epoch-214 checkpoint
 > scores 73.38 ± 11.01 Dice (still test-selected, reference only). Clean numbers come from `AsymPT_Workflow.ipynb`
 > (held-out selection, test set scored once, Dice at the native 512² grid for the published comparison).
+
+### 3.1.1 Clean retrain v2 (2026-11-03)
+
+`AsymPT_Workflow.ipynb` at commit `1b051dc`, Kaggle T4, Drive folder `Retrain_v2_150ep`. Held-out volumes
+case0033 / case0031 / case0010. Frozen choice: 3 adjacent slices (dev3s held-out Dice 82.12 vs dev2d 80.03), no
+post-processing (held-out Dice: base 82.12 > cc_frac_0.2 81.82 > selective_lcc 81.27 > lcc 81.17). The results
+tables and per-case / per-organ CSVs are in `outputs/retrain/` on Kaggle (local copy: `outputs/retrain_run/`,
+gitignored).
+
+**v2's native numbers use the old upsampling** (`scipy.ndimage.zoom(order=0)`), which lands predictions about one native pixel off the dataset's 224² grid and caps a perfect prediction at 94.72 mean Dice (97.09 with the fix, measured on the training labels). They are therefore underestimated; v3 and later use `eval3d.native_index`.
+
+| Row | Model | Train vols | Input | Selection | Native Dice | Native HD95 (vox) | 224² Dice | 224² HD95 (vox) |
+|---|---|---|---|---|---|---|---|---|
+| 1 / **2** | **final18** (headline) | 18 | 3 adjacent slices | last epoch (150) | **78.28 ± 7.90** | 30.95 ± 31.65 | 79.96 ± 8.12 | 15.19 ± 15.36 |
+| 3 | dev2d | 15 | replicated | last epoch | 76.85 ± 9.55 | 33.28 | 78.42 | 16.62 |
+| 4 | dev2d | 15 | replicated | best held-out (ep 60) | 76.81 ± 9.61 | 35.09 | 78.12 | 17.86 |
+| 5 | dev3s | 15 | 3 adjacent slices | last epoch | 77.15 ± 8.49 | 25.92 | 78.80 | 12.86 |
+| 6 | dev3s | 15 | 3 adjacent slices | best held-out (ep 55) | 77.08 ± 8.59 | 26.85 | 78.40 | 13.00 |
+| 7 | old epoch 214 (reference, test-selected) | 18 | replicated | best test Dice | 71.89 ± 10.74 | 42.13 | 73.38 | 19.97 |
+| 8 | old epoch 302 (reference, test-selected) | 18 | replicated | best test Dice | 72.25 ± 11.63 | 37.77 | 73.63 | 18.71 |
+
+Rows 1 and 2 are identical: the held-out post-processing choice was `base` (none). ± = std of per-case means over the
+12 test volumes (ddof=1).
+
+Headline per-organ Dice (native): Aorta 85.78 · Gallbladder 59.22 · Left Kidney 81.95 · Right Kidney 74.31 ·
+Liver 94.57 · Pancreas 64.99 · Spleen 84.77 · Stomach 80.65.
+
+Native-Dice margins of the headline: +1.43 vs U-Net (76.85), +0.80 vs TransUNet (77.48), −0.85 vs Swin-Unet (79.13),
+−1.92 vs Swin UNETR (80.20). Table IV: 20.13M parameters, 30.01 GFLOPs.
+
+**Known failure (fixed in §3.1.2): left/right kidney swaps.** In 6 of the 12 test cases at least one kidney has HD95 of 117–191 vox
+(roughly the distance between the two kidneys), and case0003, case0008 and case0029 lose most of their kidney Dice
+(e.g. case0008 right kidney 6.97). The cause is the training augmentation: random horizontal / vertical flips mirror
+the anatomy while the left / right kidney labels stay put, so the model cannot use body side to tell the kidneys apart.
+
+### 3.1.2 v3: training without mirror flips (in progress)
+
+Commit `e307062`: `SynapseSliceDataset(mirror_flips=False)` skips the random horizontal / vertical flips and keeps
+the 90° rotations; nothing else in the recipe or protocol changes. The full protocol (dev2d, dev3s, final18) reruns in
+Drive folder `Retrain_v3_noflip_150ep`. Test scoring now runs the per-case HD95 in parallel (`score(..., workers=N)`,
+identical numbers) and scores row 2 only once when it equals row 1.
+
+> [!IMPORTANT]
+> The kidney-swap finding came from the v2 **test** results. To keep the test set out of model selection, report v3
+> as the follow-up run whatever its test score (with v2 disclosed as the earlier run and the reason for the change).
+> Picking whichever of v2 / v3 scores higher on the test set would be test-set selection.
 
 ---
 

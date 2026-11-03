@@ -124,7 +124,7 @@ High-performance in-memory RAM cached dataset used by `train.py`. Raises `FileNo
 The single evaluation protocol (single-pass `model(x)`, no TTA, per-case 3D Dice % / HD95 vox, organs 1–8).
 - `predict_cases(model, loader, device) -> (P, G)`: per-case `(Z, H, W)` prediction / label volumes.
 - `score(P, G, post=None) -> dict`: headline `dice`, `dice_std`, `hd95`, `hd95_std`, per-organ and per-case arrays.
-- `load_native_labels(vol_dir, cases=None)`, `to_native_resolution(P, G_native, post=None)`, `score_native(P, G_native, post=None)`: scoring on the native 512² label grid (TransUNet nearest-neighbour upsampling).
+- `load_native_labels(vol_dir, cases=None)`, `to_native_resolution(P, G_native, post=None)`, `score_native(P, G_native, post=None)`: scoring on the native 512² label grid (nearest-neighbour upsampling as in TransUNet, on the inverse of the dataset's 224² downsampling). `native_index(native, small)` gives that index map.
 - `POST_VARIANTS`, `keep_largest_cc`, `keep_cc_frac`, `selective_lcc`: 3D connected-component post-processing.
 - `load_ema_checkpoint(model, path, device)`, `model_kwargs_from_checkpoint(ckpt)`, `summary_row(res, **labels)`, `per_case_frame(res)`, `check_eval_loader(loader)`.
 

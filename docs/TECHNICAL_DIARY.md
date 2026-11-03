@@ -201,6 +201,24 @@
 
 ---
 
+### November 2 – November 3, 2026: Phase 8 — Clean Retrain (v2) and the Mirror-Flip Kidney Swaps
+
+#### 📅 Date & Phase
+- **Timeframe:** November 2 – November 3, 2026
+- **Objective:** Replace the inflated, test-selected 88.44% with a clean number: per-case 3D Dice (`asympt/utils/eval3d.py`), model choices made on 3 held-out training volumes only, the 12 test volumes scored once.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Metric audit:** the 87.88% / 88.44% figures were slice-pooled 2D Dice (organ absent in both = 1) on test-selected checkpoints. Under the 3D per-case protocol the old epoch-214 checkpoint scores 73.38 ± 11.01 (224²).
+- **First clean attempt (`Retrain_clean_150ep`) abandoned:** the ImageNet encoder weights were silently re-initialised. Bug sweep (commit `9109131`): encoder init kept, EMA also averages BatchNorm buffers, scale-crop zoom-out pads, native 512² scoring added.
+- **v2 run (`Retrain_v2_150ep`, commit `1b051dc`):** dev2d / dev3s on 15 volumes, frozen choice = 3 adjacent slices and no post-processing, final18 on all 18 volumes for 150 epochs, last epoch reported. The first session was cancelled during test scoring (CPU-bound medpy HD95 at 512², ~3.2 h); a second session finished it.
+
+#### 🔧 What Was Changed (The Resolution)
+- **v2 result:** **78.28 ± 7.90 Dice** at native 512² (HD95 30.95 vox); 79.96 ± 8.12 at 224². Above U-Net (+1.43) and TransUNet (+0.80), below Swin-Unet (−0.85) and Swin UNETR (−1.92). Full table: `docs/EVALUATION_AND_BENCHMARKS.md` §3.1.1.
+- **Error analysis:** kidney HD95 of 117–191 vox (the inter-kidney distance) in 6 of 12 test cases = left/right swaps, caused by random mirror flips with fixed kidney labels.
+- **v3 (commit `e307062`):** `MIRROR_FLIPS = False` (rotations kept), full protocol rerun in `Retrain_v3_noflip_150ep`; parallel HD95 scoring and no duplicate row-2 scoring (~1 h instead of ~3.2 h). To keep the test set out of the choice, v3 should be reported whatever its test score, with v2 disclosed.
+
+---
+
 ## 📊 Summary of Major Component Evolution
 
 | Component / Subsystem | Phase 1 Baseline (Feb 2026) | v3 Run (May 2026) | v6 Modern Architecture (Aug 2026) |
