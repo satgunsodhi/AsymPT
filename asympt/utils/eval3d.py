@@ -16,7 +16,10 @@ Protocol
   "(vox)", never "mm".
 * `score_native()` scores the same predictions after nearest-neighbour
   upsampling to the stored label resolution (512x512 for Synapse), as in
-  TransUNet's evaluation; use it when comparing with published Dice.
+  TransUNet's evaluation; use it when comparing with published Dice. The
+  upsampling is the inverse of the dataset's own 'nearest' downsampling (see
+  `native_index`), so a prediction equal to the 224x224 label maps back onto
+  the native label as closely as the 224 grid allows.
 * Headline aggregate: nanmean over ALL valid (case, organ) values.
   Spread: std over the per-case means (nanmean over organs per case),
   ddof=1, i.e. across the n cases (12 on the test set).
@@ -29,6 +32,7 @@ from typing import Callable, Dict, Iterable, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from scipy import ndimage
 
 ORGANS: Tuple[int, ...] = tuple(range(1, 9))
@@ -345,13 +349,28 @@ def load_native_labels(vol_dir, cases: Optional[Iterable[str]] = None) -> Dict[s
     return out
 
 
+def native_index(native: int, small: int) -> np.ndarray:
+    """Nearest-neighbour upsampling index from a `small` grid back to `native` pixels.
+
+    The 224x224 labels were made with F.interpolate(mode='nearest')
+    (SynapseSliceDataset._prep), so small pixel i holds native pixel src[i].
+    Native pixel n takes the small pixel whose src is closest to n. src is read
+    from torch itself, so it matches the downsampling exactly. (scipy's
+    zoom(order=0) uses a different grid: it lands predictions about one native
+    pixel off and caps a perfect prediction at ~94.7 mean Dice on Synapse.)
+    """
+    ramp = torch.arange(native, dtype=torch.float32).view(1, 1, 1, native)
+    src = F.interpolate(ramp, size=(1, small), mode='nearest')[0, 0, 0].numpy()
+    return np.abs(src[None, :] - np.arange(native)[:, None]).argmin(axis=1)
+
+
 def to_native_resolution(P: Dict[str, np.ndarray], G_native: Dict[str, np.ndarray],
                          post: Optional[Callable[[np.ndarray], np.ndarray]] = None) -> Dict[str, np.ndarray]:
     """Upsample (Z, h, w) predictions to the native (Z, H, W) label grid.
 
     Post-processing (if any) runs at the prediction resolution first, then each
-    slice is resized with nearest neighbour exactly as in TransUNet's
-    test_single_volume: `scipy.ndimage.zoom(pred, (H / h, W / w), order=0)`.
+    slice is upsampled with nearest neighbour along `native_index` (the inverse
+    of the dataset's downsampling).
     """
     out = {}
     for cid, pv in P.items():
@@ -364,10 +383,8 @@ def to_native_resolution(P: Dict[str, np.ndarray], G_native: Dict[str, np.ndarra
         if pv.shape[1:] == (H, W):
             out[cid] = pv
             continue
-        up = ndimage.zoom(pv, (1, H / pv.shape[1], W / pv.shape[2]), order=0)
-        if up.shape != (Z, H, W):   # guard against rounding in zoom's output shape
-            raise ValueError(f'{cid}: zoom produced {up.shape}, expected {(Z, H, W)}')
-        out[cid] = up.astype(np.uint8)
+        iy, ix = native_index(H, pv.shape[1]), native_index(W, pv.shape[2])
+        out[cid] = np.ascontiguousarray(pv[:, iy][:, :, ix]).astype(np.uint8)
     return out
 
 

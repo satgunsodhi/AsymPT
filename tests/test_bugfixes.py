@@ -47,9 +47,15 @@ def test_hd95_matches_medpy():
             assert compute_hausdorff_95(p, g) == pytest.approx(hd95(p, g))
 
 
-def test_native_resolution_scoring_matches_transunet_upsampling(tmp_path):
+def _down_like_dataset(vol, size):
+    """(Z, H, W) labels -> (Z, size, size) exactly as SynapseSliceDataset._prep."""
+    t = torch.from_numpy(vol).float()[:, None]
+    return torch.nn.functional.interpolate(t, size=(size, size), mode='nearest')[:, 0].byte().numpy()
+
+
+def test_native_resolution_scoring_inverts_the_dataset_downsampling(tmp_path):
     import h5py
-    from asympt.utils.eval3d import load_native_labels, score_native, to_native_resolution
+    from asympt.utils.eval3d import load_native_labels, native_index, score_native, to_native_resolution
     rng = np.random.default_rng(1)
     G = np.zeros((4, 64, 64), np.uint8); G[:, 10:40, 12:44] = 5; G[1:3, 45:55, 20:30] = 2
     with h5py.File(tmp_path / 'case0001.npy.h5', 'w') as f:
@@ -59,10 +65,27 @@ def test_native_resolution_scoring_matches_transunet_upsampling(tmp_path):
     assert list(Gn) == ['case0001'] and np.array_equal(Gn['case0001'], G)
     P = (rng.random((4, 28, 28)) > 0.5).astype(np.uint8) * 5
     up = to_native_resolution({'case0001': P}, Gn)['case0001']
-    ref = np.stack([zoom(s, (64 / 28, 64 / 28), order=0) for s in P])   # TransUNet test_single_volume
-    assert np.array_equal(up, ref)
+    assert up.shape == G.shape and np.array_equal(up, P[:, native_index(64, 28)][:, :, native_index(64, 28)])
+    # Downsampling the upsampled mask the dataset's way gives the prediction back exactly
+    assert np.array_equal(_down_like_dataset(up, 28), P)
     res = score_native({'case0001': P}, Gn)
-    assert res['organ_dice'][4] == pytest.approx(100 * dc(ref == 5, G == 5))
+    assert res['organ_dice'][4] == pytest.approx(100 * dc(up == 5, G == 5))
+    # 512 <-> 224 (Synapse): every native pixel takes the 224 pixel sampled nearest to it
+    idx = native_index(512, 224)
+    src = np.floor(np.arange(224) * 512 / 224)          # samples 2-3 native pixels apart, last at 509
+    inside = np.arange(512) <= src[-1]
+    assert np.abs(src[idx] - np.arange(512))[inside].max() <= 1 and (idx[~inside] == 223).all()
+
+
+def test_native_round_trip_beats_scipy_zoom():
+    """A label shrunk to 224 and upsampled back must stay closer to the original than scipy zoom does."""
+    from asympt.utils.eval3d import to_native_resolution
+    yy, xx = np.mgrid[:512, :512]
+    G = np.stack([((yy - 250 - 7 * k) ** 2 + (xx - 260) ** 2 < 18 ** 2).astype(np.uint8) for k in range(3)])
+    small = _down_like_dataset(G, 224)
+    ours = to_native_resolution({'c': small}, {'c': G})['c']
+    ref = np.stack([zoom(s, (512 / 224, 512 / 224), order=0) for s in small])
+    assert dc(ours == 1, G == 1) > dc(ref == 1, G == 1) + 0.02
 
 
 def test_model_kwargs_from_checkpoint():

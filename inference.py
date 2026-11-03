@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from asympt.models import AsymPT
 from asympt.utils import visualize_segmentation
-from asympt.utils.eval3d import load_ema_checkpoint, model_kwargs_from_checkpoint
+from asympt.utils.eval3d import load_ema_checkpoint, model_kwargs_from_checkpoint, native_index
 
 # CT window of the Synapse preprocessing the model was trained on (TransUNet .npz / .h5)
 HU_WINDOW = (-125.0, 275.0)
@@ -186,10 +186,10 @@ class Inferencer:
         """[B, 3, h, w] -> argmax labels [B, H, W] at the input slice size (nearest)."""
         with torch.amp.autocast('cuda', enabled=self.device.type == 'cuda'):
             logits = self.model(x.to(self.device))['seg']
-        pred = torch.argmax(logits, dim=1, keepdim=True).float()
-        if tuple(pred.shape[-2:]) != tuple(out_hw):
-            pred = F.interpolate(pred, size=out_hw, mode='nearest')
-        return pred[:, 0].to(torch.uint8).cpu().numpy()
+        pred = torch.argmax(logits, dim=1).to(torch.uint8).cpu().numpy()
+        if tuple(pred.shape[-2:]) != tuple(out_hw):   # inverse of the training downsampling
+            pred = pred[:, native_index(out_hw[0], pred.shape[1])][:, :, native_index(out_hw[1], pred.shape[2])]
+        return np.ascontiguousarray(pred)
 
     @torch.no_grad()
     def predict(self, image: np.ndarray) -> np.ndarray:
