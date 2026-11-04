@@ -217,6 +217,23 @@
 - **Error analysis:** kidney HD95 of 117–191 vox (the inter-kidney distance) in 6 of 12 test cases = left/right swaps, caused by random mirror flips with fixed kidney labels.
 - **v3 (commit `e307062`):** `MIRROR_FLIPS = False` (rotations kept), full protocol rerun in `Retrain_v3_noflip_150ep`; parallel HD95 scoring and no duplicate row-2 scoring (~1 h instead of ~3.2 h). To keep the test set out of the choice, v3 should be reported whatever its test score, with v2 disclosed.
 
+### November 3 – November 4, 2026: Phase 9 — Native-Scoring Fix, Reference Audit and the v3 Result
+
+#### 📅 Date & Phase
+- **Timeframe:** November 3 – November 4, 2026
+- **Objective:** Check the scoring and the paper's cited numbers before and while v3 runs; report v3.
+
+#### 🧗 What Was Attempted (The Journey)
+- **Two-session resume check:** an uninterrupted 4-epoch run and a paused-then-resumed one (separate processes) gave bit-identical weights, EMA shadow and history (CPU).
+- **Native-scoring grid bug:** the dataset shrinks labels to 224² with PyTorch `nearest`, but `score_native` upsampled with `scipy.ndimage.zoom(order=0)`, a different grid, landing predictions about one native pixel off. Round trip on the training labels (no model, no test data): a perfect prediction scored at most 94.72 mean Dice.
+- **Reference audit (`paper/references/`):** every published Dice in Table I matches its source, but several parameter / FLOP counts had no source (TransUNet's 106B among them), Swin UNETR's 62.2M / 358B was wrong (UNETR++: 62.83M / 384.2G), and the notebook's Swin UNETR 80.20 appears in no reference (UNETR++: 83.48).
+
+#### 🔧 What Was Changed (The Resolution)
+- **Scoring (commit `d52f3a9`):** `eval3d.native_index` inverts the dataset's own downsampling; the round-trip ceiling rises to 97.09. Training and 224² scores are unchanged. Measured on the v3 reference rows: same checkpoints, identical 224², about +1 native Dice.
+- **Paper / docs:** Table I sources stated, complexity numbers from one source per model type (M3-TransUNet for 2D, UNETR++ for 3D), FLOP-reduction claims replaced with the parameter comparison (published counters often count a multiply-add as one FLOP, ours as two), bib fixes; margins now use Swin UNETR 83.48 and add UNETR and MISSFormer.
+- **v3 result (commit `38db91e`, one 10.2 h session):** **81.41 ± 4.94 Dice** native (HD95 15.52 vox), **82.04 ± 5.01** at 224². Against v2 at 224² (like for like): 79.96 → 82.04; right kidney +10.8, left kidney +6.4, gallbladder −3.4. Kidney or spleen HD95 above 50 vox: 13 → 2 cases. Full table: `docs/EVALUATION_AND_BENCHMARKS.md` §3.1.2.
+- **Notebook pinned:** `AsymPT_Workflow.ipynb` now installs `asympt` at `38db91e`, the commit that produced the reported numbers.
+
 ---
 
 ## 📊 Summary of Major Component Evolution

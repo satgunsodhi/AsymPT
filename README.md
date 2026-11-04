@@ -4,7 +4,7 @@
 
 Benchmarked on the **Synapse Multi-Organ Segmentation** dataset (8 organs + background), with far fewer parameters and FLOPs than full-transformer alternatives like TransUNet.
 
-> **Results status (2026-11-03):** the first clean retrain (v2; `AsymPT_Workflow.ipynb`: model selection on held-out training volumes, test set scored once, per-case 3D Dice) gives **78.28 ± 7.90 Dice** at the native 512² grid (HD95 30.95 vox). A v3 rerun that only removes the mirror-flip augmentation (it caused left/right kidney swaps) is in progress; see [Clean retrain results](#clean-retrain-results-v2). The 87.88% / 88.44% figures from earlier runs were inflated — see [Performance](#performance).
+> **Results (2026-11-04):** the clean retrain (`AsymPT_Workflow.ipynb`: model selection on held-out training volumes, test set scored once, per-case 3D Dice, no TTA) gives **81.41 ± 4.94 Dice** at the native 512² grid (HD95 15.52 vox) and **82.04 ± 5.01** at 224²; see [Clean retrain results](#clean-retrain-results-v3-no-mirror-flips-reported). The 87.88% / 88.44% figures from earlier runs were inflated — see [Performance](#performance).
 
 ---
 
@@ -47,12 +47,62 @@ All reported numbers come from `asympt/utils/eval3d.py`: single-pass `model(x)` 
 
 | Model | Mean Dice | Parameters | FLOPs |
 |---|---|---|---|
-| U-Net | 76.85% | 31M | 58B |
-| TransUNet | 77.48% | 105M | 106B |
-| Swin-UNet | 79.13% | 27M | 5.9B |
-| **AsymPT** (v2 clean retrain, native 512²) | 78.28% | 20.1M | 30.0B |
+| U-Net | 76.85% | 34.5M | 65.5G |
+| TransUNet | 77.48% | 105.3M | 38.5G |
+| UNETR (3D) | 78.35% | 92.5M | 75.8G |
+| Swin-UNet | 79.13% | 27.1M | 5.9G |
+| MISSFormer | 81.96% | 35.5M | 7.3G |
+| Swin UNETR (3D) | 83.48% | 62.8M | 384.2G |
+| **AsymPT** (clean retrain, native 512²) | **81.41%** | 20.1M | 30.0G |
 
-### Clean retrain results (v2)
+Sources as in the paper's Table I: Dice from each model's paper (U-Net as reported by Swin-Unet; UNETR and Swin UNETR
+as retrained in 3D by UNETR++). Parameters / FLOPs: 2D models from M3-TransUNet (224² input), 3D models from UNETR++.
+Published counts come from different profilers and often count one multiply-add as one FLOP; AsymPT's 30.0G counts
+two (PyTorch FLOP counter), so FLOPs are indicative only.
+
+### Clean retrain results (v3, no mirror flips; reported)
+
+Kaggle T4, `AsymPT_Workflow.ipynb` with `asympt` at commit `38db91e`, Drive folder `Retrain_v3_noflip_150ep`,
+finished 2026-11-04 in one 10.2 h session. Same protocol and recipe as v2 except `MIRROR_FLIPS = False` (90° rotations
+kept). Frozen choice (held-out volumes case0033 / case0031 / case0010 only): 3 adjacent slices (dev3s held-out Dice
+83.69 vs dev2d 82.96), no post-processing (held-out Dice: base 83.69 > cc_frac_0.2 83.31 > selective_lcc 82.68 >
+lcc 82.39). 12 test volumes, scored once. CSVs: `outputs/retrain/` on Kaggle (local copy `outputs/retrain_run_v3/`,
+gitignored).
+
+| Row | Model | Train vols | Input | Selection | Native Dice | Native HD95 (vox) | 224² Dice | 224² HD95 (vox) |
+|---|---|---|---|---|---|---|---|---|
+| 1 / **2** | **final18** (headline) | 18 | 3 adjacent slices | last epoch (150) | **81.41 ± 4.94** | 15.52 ± 21.82 | 82.04 ± 5.01 | 8.46 ± 11.34 |
+| 3 | dev2d | 15 | replicated | last epoch | 80.12 ± 6.09 | 15.80 | 80.73 | 8.87 |
+| 4 | dev2d | 15 | replicated | best held-out (ep 85) | 80.84 ± 6.22 | 16.14 | 81.40 | 9.04 |
+| 5 | dev3s | 15 | 3 adjacent slices | last epoch | 81.00 ± 5.43 | 16.16 | 81.64 | 8.91 |
+| 6 | dev3s | 15 | 3 adjacent slices | best held-out (ep 120) | 81.04 ± 5.33 | 14.97 | 81.65 | 8.40 |
+| 7 | old epoch 214 (reference, test-selected) | 18 | replicated | best test Dice | 72.91 ± 10.94 | 42.04 | 73.38 | 19.97 |
+| 8 | old epoch 302 (reference, test-selected) | 18 | replicated | best test Dice | 73.17 ± 11.84 | 37.74 | 73.63 | 18.71 |
+
+Rows 1 and 2 are identical: the held-out post-processing choice was `base` (none). ± = std of per-case means over the
+12 test volumes (ddof=1).
+
+Headline per-organ Dice, native (224² in brackets): Aorta 88.95 (90.43) · Gallbladder 56.49 (57.07) ·
+Left Kidney 89.73 (90.53) · Right Kidney 86.08 (86.83) · Liver 95.05 (95.29) · Pancreas 67.15 (67.56) ·
+Spleen 87.60 (88.22) · Stomach 80.21 (80.35).
+
+Native-Dice margins of the headline (baseline values and sources as in the paper's Table I): +4.56 vs U-Net (76.85),
++3.93 vs TransUNet (77.48), +3.06 vs UNETR (78.35, 3D), +2.28 vs Swin-Unet (79.13), −0.55 vs MISSFormer (81.96),
+−2.07 vs Swin UNETR (83.48, 3D). Table IV: 20.13M parameters, 30.01 GFLOPs (PyTorch counter, 2 FLOPs per multiply-add).
+
+**Earlier run (disclosed in the paper).** An earlier run with random horizontal / vertical flips and an otherwise
+identical protocol (v2, below) showed left/right kidney swaps on the test set; flips mirror the anatomy while the kidney
+labels keep their side, so they were removed. v2 scored 79.96 Dice at 224² vs 82.04 for this run (the like-for-like
+comparison: v2's native numbers predate the native-scoring fix). Kidney or spleen HD95 above 50 vox: 13 cases in v2, 2 in v3.
+
+**Remaining failures:** case0008 kidneys (Dice 53.5 / 7.4 with small HD95: under-segmentation, not a swap), case0003
+spleen (HD95 217 vox: a distant false-positive patch), gallbladder missed in case0035 (Dice 0).
+
+**Native-scoring fix, measured:** rows 7 and 8 are the same checkpoints as in v2. Their 224² scores are identical
+(73.38 / 73.63), while their native Dice rose from 71.89 / 72.25 to 72.91 / 73.17, so the fix adds about +1 native Dice
+and changes nothing else.
+
+### Earlier run: v2 (with mirror flips; superseded)
 
 Kaggle T4, `AsymPT_Workflow.ipynb` at commit `1b051dc`, Drive folder `Retrain_v2_150ep`, finished 2026-11-03. Frozen
 choice (held-out volumes case0033 / case0031 / case0010 only): 3 adjacent slices (dev3s held-out Dice 82.12 vs dev2d
@@ -76,17 +126,16 @@ Rows 1 and 2 are identical: the held-out post-processing choice was `base` (none
 Headline per-organ Dice (native): Aorta 85.78 · Gallbladder 59.22 · Left Kidney 81.95 · Right Kidney 74.31 ·
 Liver 94.57 · Pancreas 64.99 · Spleen 84.77 · Stomach 80.65.
 
-Native-Dice margins of the headline: +1.43 vs U-Net (76.85), +0.80 vs TransUNet (77.48), −0.85 vs Swin-Unet (79.13),
-−1.92 vs Swin UNETR (80.20). Table IV: 20.13M parameters, 30.01 GFLOPs.
+Native-Dice margins of the v2 headline (old scorer): +1.43 vs U-Net (76.85), +0.80 vs TransUNet (77.48), −0.85 vs
+Swin-Unet (79.13), −5.20 vs Swin UNETR (83.48; an unsourced 80.20 was used at the time).
 
 **Known failure: left/right kidney swaps.** In 6 of the 12 test cases at least one kidney has HD95 of 117–191 vox
 (roughly the distance between the two kidneys), and case0003, case0008 and case0029 lose most of their kidney Dice
 (e.g. case0008 right kidney 6.97). The cause is the training augmentation: random horizontal / vertical flips mirror
 the anatomy while the left / right kidney labels stay put, so the model cannot use body side to tell the kidneys apart.
 
-**v3 (in progress):** identical protocol with `MIRROR_FLIPS = False` (90° rotations kept), Drive folder
-`Retrain_v3_noflip_150ep`, commit `e307062`. v2 stays as the documented earlier run; v3 must not be chosen over v2
-by its test score.
+This finding led to the reported run above (`MIRROR_FLIPS = False`). Since it came from the test set, the change is
+disclosed in the paper and v3 is reported regardless of its score.
 
 ### Earlier figures (superseded, not comparable)
 
