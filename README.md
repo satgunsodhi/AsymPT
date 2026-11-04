@@ -166,6 +166,7 @@ The 87.88% (v3) and 88.44% (v6) "Mean Dice" figures below were **slice-pooled** 
 AsymPT/
 ├── AGENTS.md                   # Strict academic research evaluation constraints (No TTA rule)
 ├── AsymPT_Workflow.ipynb       # The paper notebook: clean retrain, test scoring, Table IV, Figure 2
+├── AsymPT_Orientation_Resolution.ipynb # Follow-up experiments: upright training (v4 candidate), 336² input
 ├── configs/
 │   └── config.yaml             # Training hyperparameters
 ├── docs/                       # Comprehensive documentation suite
@@ -270,6 +271,12 @@ Outputs:
 ### Paper notebook
 
 `AsymPT_Workflow.ipynb` is the single end-to-end notebook behind the paper (run on Kaggle, T4). It installs this package from GitHub, trains the two development models and the final 18-volume model with held-out selection (resumable across 12 h sessions via Google Drive), scores the 12 test volumes once, and writes the results tables (224² and native 512²), per-organ / per-case CSVs, Table IV, baseline margins, the LaTeX row and the Figure 2 panels to `outputs/retrain/`.
+
+`AsymPT_Orientation_Resolution.ipynb` runs two follow-up experiments on the same protocol, each changing one thing from v3:
+**upright training** (no random 90° rotations, small ±20° rotations instead; `SynapseSliceDataset(rot90=False, small_rotation_deg=20)`)
+and **336² input** (same architecture, 67.70 GFLOPs instead of 30.01). Upright training is first compared with v3 on the
+held-out volumes only and becomes the new headline (v4) only if it wins by a fixed margin; the 336² model is reported as
+a separate row. Outputs go to `outputs/orientation_resolution/`.
 
 ### Inference
 
