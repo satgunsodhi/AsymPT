@@ -31,7 +31,8 @@ class SynapseSliceDataset(Dataset):
     """
 
     def __init__(self, data_dir, img_size=224, augment=False, advanced_augment=True,
-                 cases: Sequence[str] = None, show_progress=True, mirror_flips=True):
+                 cases: Sequence[str] = None, show_progress=True, mirror_flips=True,
+                 rot90=True, small_rotation_deg=0.0):
         self.img_size = img_size
         self.augment = augment
         self.advanced_augment = advanced_augment and augment
@@ -39,6 +40,12 @@ class SynapseSliceDataset(Dataset):
         # labels stay put, so the model cannot use body side to tell the kidneys apart.
         # mirror_flips=False keeps only the 90-degree rotations (which do not mirror).
         self.mirror_flips = mirror_flips
+        # Random 90-degree rotations (k ~ U{0..3}) turn 3 of 4 training slices away from the
+        # upright orientation every test slice has. rot90=False keeps slices upright;
+        # small_rotation_deg > 0 then adds a rotation by U(-d, d) degrees with probability 0.5
+        # (TransUNet's `random_rotate` uses d = 20). The defaults reproduce the v3 recipe exactly.
+        self.rot90 = rot90
+        self.small_rotation_deg = float(small_rotation_deg)
 
         files = [
             os.path.join(data_dir, f)
@@ -169,10 +176,18 @@ class SynapseSliceDataset(Dataset):
                 image = torch.flip(image, dims=[2]); label = torch.flip(label, dims=[1])
             if random.random() > 0.5:
                 image = torch.flip(image, dims=[1]); label = torch.flip(label, dims=[0])
-        k = random.randint(0, 3)
-        if k > 0:
-            image = torch.rot90(image, k, dims=[1, 2])
-            label = torch.rot90(label, k, dims=[0, 1])
+        if getattr(self, 'rot90', True):
+            k = random.randint(0, 3)
+            if k > 0:
+                image = torch.rot90(image, k, dims=[1, 2])
+                label = torch.rot90(label, k, dims=[0, 1])
+        deg = getattr(self, 'small_rotation_deg', 0.0)
+        if deg > 0 and random.random() > 0.5:
+            angle = random.uniform(-deg, deg)
+            fill = image.amin(dim=(1, 2)).tolist()   # each channel's minimum (air), as in the scale-crop
+            image = TF.rotate(image, angle, interpolation=TF.InterpolationMode.BILINEAR, fill=fill)
+            label = TF.rotate(label.unsqueeze(0), angle, interpolation=TF.InterpolationMode.NEAREST,
+                              fill=[0]).squeeze(0)
 
         # ── Elastic deformation ──
         if self.advanced_augment and random.random() > 0.5:

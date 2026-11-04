@@ -94,3 +94,46 @@ def test_mirror_flips_off_never_mirrors(tiny_dir):
     random.seed(0)
     seen = {tuple(ds_on.augment_pair(img.clone(), lab.clone())[1].flatten().tolist()) for _ in range(200)}
     assert seen - rotations, 'default augmentation should still mirror'
+
+
+def _upright_ds(tiny_dir, **kw):
+    return SynapseSliceDataset(tiny_dir, img_size=32, augment=True, advanced_augment=False,
+                               show_progress=False, mirror_flips=False, rot90=False, **kw)
+
+
+def test_rot90_off_keeps_slices_upright(tiny_dir):
+    # No flips, no rotations, no spatial advanced augmentation: the label must come back unchanged.
+    ds = _upright_ds(tiny_dir)
+    assert not ds.rot90 and not ds.without_augmentation().rot90
+    lab = torch.zeros(32, 32, dtype=torch.long)
+    lab[4:12, 4] = 1; lab[11, 4:9] = 1
+    import random
+    random.seed(0)
+    for _ in range(100):
+        _, out = ds.augment_pair(torch.zeros(3, 32, 32), lab.clone())
+        assert torch.equal(out, lab)
+
+
+def test_small_rotation_stays_small(tiny_dir):
+    # A bar pointing up: small rotations tilt it by at most 20 degrees, never by 90.
+    ds = _upright_ds(tiny_dir, small_rotation_deg=20.0)
+    lab = torch.zeros(32, 32, dtype=torch.long)
+    lab[4:28, 15:17] = 5
+    import random
+    random.seed(0)
+    n_rotated = 0
+    for _ in range(200):
+        img_out, out = ds.augment_pair(torch.rand(3, 32, 32), lab.clone())
+        assert out.dtype == torch.long and set(out.unique().tolist()) <= {0, 5}
+        assert img_out.shape == (3, 32, 32) and torch.isfinite(img_out).all()
+        ys, xs = torch.nonzero(out == 5, as_tuple=True)
+        y, x = ys.float() - ys.float().mean(), xs.float() - xs.float().mean()
+        tilt = 0.5 * torch.rad2deg(torch.atan2(2 * (x * y).mean(), (y * y).mean() - (x * x).mean())).abs()
+        assert tilt < 22.0, f'bar tilted by {tilt:.1f} degrees'
+        n_rotated += not torch.equal(out, lab)
+    assert 60 < n_rotated < 140, 'small rotation should apply to about half the samples'
+
+
+def test_rotation_defaults_reproduce_v3(tiny_dir):
+    ds = SynapseSliceDataset(tiny_dir, img_size=32, augment=True, show_progress=False)
+    assert ds.rot90 and ds.small_rotation_deg == 0.0

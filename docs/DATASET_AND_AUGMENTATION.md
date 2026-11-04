@@ -111,6 +111,12 @@ Raw Cached Slice (Image, Label)
 > (`asympt/datasets/slice_dataset.py`, `SynapseSliceDataset.augment_pair`) therefore has `mirror_flips=True|False`;
 > the v3 run uses `False`, which keeps the 90° rotations (they do not mirror). The default stays `True`, and the
 > separate pipeline in `asympt/utils/augmentation.py` (used by `train.py`) still flips.
+>
+> **Upright training (experiment, `AsymPT_Orientation_Resolution.ipynb`).** Test slices are always upright, while the
+> 90° rotations turn 3 of 4 training slices to 90° / 180° / 270°. `rot90=False` keeps training slices upright, and
+> `small_rotation_deg=d` adds a rotation by U(−d, d) degrees with probability 0.5 (image bilinear with each channel's
+> minimum as fill, label nearest with background fill; d = 20 as in TransUNet's `random_rotate`). The defaults
+> (`rot90=True`, `small_rotation_deg=0`) reproduce the v3 augmentation exactly, random draws included.
 
 ### 4.1 Fast Coarse-Grid Elastic Deformation
 - **Function:** [`elastic_deformation(image, label, alpha=8.0, grid_size=6, p=0.3)`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py)
