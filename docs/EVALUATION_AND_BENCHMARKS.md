@@ -43,7 +43,7 @@ During 3D CT volume evaluation, non-organ slices (pure background) are handled a
 ## 3. Synapse Multi-Organ Benchmark Results
 
 ### 3.1 Comparison with Published State-of-the-Art
-Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ classes, standard benchmark protocol, single-pass inference) ([`README.md`](../README.md#performance), [`AsymPT_Orientation_Resolution.ipynb`](../AsymPT_Orientation_Resolution.ipynb)):
+Evaluated on the Synapse Multi-Organ Abdominal CT dataset (8 foreground organ classes, standard benchmark protocol, single-pass inference) ([`README.md`](../README.md#results), [`AsymPT_Orientation_Resolution.ipynb`](../AsymPT_Orientation_Resolution.ipynb)):
 
 | Architecture | Mean Dice (mDSC) | HD95 (published, mm) | Parameters | FLOPs |
 | :--- | :--- | :--- | :--- | :--- |
