@@ -1,4 +1,6 @@
-# Run record: `AsymPT_Orientation_Resolution.ipynb`
+# Run records
+
+## `AsymPT_Orientation_Resolution.ipynb` (v4, 336²)
 
 The final experiments ran on free notebook GPUs, which end a session after at most 12 h. The notebook resumes
 from its last checkpoint on Google Drive (saved every 5 epochs), so the run spans several sessions. `sessions/`
@@ -28,7 +30,7 @@ their values are in `final18_upright_log.csv`.
 
 Earlier autosaves, duplicate downloads and sessions that trained nothing are not included.
 
-## Stitched record
+### Stitched record
 
 `AsymPT_Orientation_Resolution_executed.ipynb` is all sessions in one notebook (code of the last session; under
 each cell, the outputs of every session in order; secret-like strings scrubbed). Sessions 1-8 ran on Colab and
@@ -39,3 +41,19 @@ download cell are left out. Rebuild it with:
 python -I runs/stitch_sessions.py runs/AsymPT_Orientation_Resolution_executed.ipynb runs/sessions/S0*.ipynb \
   --note "O2 epoch 45 and epochs 117-125 ran after the last autosave of sessions 2 and 3; their per-epoch values are in final18_upright_log.csv."
 ```
+
+## `AsymPT_Workflow.ipynb` (v3)
+
+`AsymPT_Workflow_v3_executed.ipynb` is the executed notebook of the v3 run, downloaded from Kaggle unmodified
+(renamed only; SHA-1 `659d1ef3a5f5`): one 10.17 h session on a T4, 2026-11-03/04, `asympt` at `38db91e` (printed in
+its first output). Its full text output is also in `outputs/retrain_run_v3/asympt-clean-retrain.log`.
+
+`AsymPT_Workflow.ipynb` in the repository root is this notebook's code with three edits made after the run:
+
+| Cell | As run | In the repository |
+|---|---|---|
+| Introduction | "v3 (this run)" | "v3 (the reported run)", plus a paragraph with the result |
+| Package install | `asympt.git` (main, which was `38db91e`) | pinned: `asympt.git@38db91e…` |
+| Baseline margins | U-Net, TransUNet, Swin-Unet, Swin UNETR **80.20** (unsourced) | adds UNETR and MISSFormer; Swin UNETR **83.48** (UNETR++) |
+
+Only the last changes an output, `retrain_margins.csv`; see `outputs/retrain_run_v3/README.md`.

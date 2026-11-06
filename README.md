@@ -117,7 +117,9 @@ Kaggle T4, `AsymPT_Workflow.ipynb` with `asympt` at commit `38db91e`, Drive fold
 finished 2026-11-04 in one 10.2 h session. Same protocol and recipe as v2 except `MIRROR_FLIPS = False` (90° rotations
 kept). Frozen choice (held-out volumes case0033 / case0031 / case0010 only): 3 adjacent slices (dev3s held-out Dice
 83.69 vs dev2d 82.96), no post-processing (held-out Dice: base 83.69 > cc_frac_0.2 83.31 > selective_lcc 82.68 >
-lcc 82.39). 12 test volumes, scored once. CSVs and log: `outputs/retrain_run_v3/`.
+lcc 82.39). 12 test volumes, scored once. CSVs and log: `outputs/retrain_run_v3/`; executed notebook:
+`runs/AsymPT_Workflow_v3_executed.ipynb` (see [`runs/MANIFEST.md`](runs/MANIFEST.md) for the three edits made to the
+repository copy afterwards).
 
 | Row | Model | Train vols | Input | Selection | Native Dice | Native HD95 (vox) | 224² Dice | 224² HD95 (vox) |
 |---|---|---|---|---|---|---|---|---|
@@ -249,7 +251,7 @@ AsymPT/
 │       ├── profiling.py          # Stage-wise parameter / FLOP table
 │       └── visualization.py      # Organ-colored overlays, error maps, per-slice metrics
 ├── outputs/                      # Results CSVs and logs: retrain_run (v2), retrain_run_v3, orientation_resolution
-├── runs/                         # Executed notebooks of every session of the final experiments + stitched record
+├── runs/                         # Executed notebooks: every session of the final experiments (+ stitched), the v3 run
 ├── tests/                        # pytest suite
 ├── train.py                      # Training script (AMP, EMA, held-out 3D validation)
 ├── evaluate.py                   # Per-case 3D evaluation of a checkpoint (no TTA)
