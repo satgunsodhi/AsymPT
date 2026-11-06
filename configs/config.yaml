@@ -1,8 +1,8 @@
 # AsymPT Configuration
 # Training configuration for Synapse Multi-Organ Segmentation
 #
-# NOTE: These values reflect the best hyperparameters found during the
-# latest stable run (v6 protocol, Val Mean Dice 88.44%, epoch 128/178, Tesla T4).
+# NOTE: These values are the recipe of development run v6, also used by the clean runs
+# (v2-v4, see README). Its 88.44% "Val Dice" was slice-pooled on the test set and is superseded.
 # CLI flags always take precedence over this file.
 
 # ===================

@@ -29,7 +29,7 @@ from .augmentation import (
     apply_augmentation_pipeline
 )
 from .ema import EMAModel
-# No test-time augmentation helpers: all reported metrics are single-pass model(x) (AGENTS.md).
+# No test-time augmentation helpers: all reported metrics are single-pass model(x) (docs/EVALUATION_AND_BENCHMARKS.md, section 1).
 
 __all__ = [
     # Losses

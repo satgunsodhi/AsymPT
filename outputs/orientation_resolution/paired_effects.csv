@@ -1,0 +1,3 @@
+Effect,Mean diff (native Dice),Paired SE,Cases improved
+orientation (v4 − v3),0.9,0.34,10/12
+"resolution (336² − 224², same augmentation)",1.31,0.3,11/12

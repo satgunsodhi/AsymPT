@@ -1,0 +1,9 @@
+{
+ "img_size": 336,
+ "batch": 12,
+ "augmentation": "upright",
+ "probe_peak_gib": {
+  "12": 9.78
+ },
+ "gpu": "Tesla T4"
+}

@@ -1,0 +1,5 @@
+variant,Dice,Dice_std,HD95_vox,HD95_std_vox,Aorta_Dice,Gallbladder_Dice,Left Kidney_Dice,Right Kidney_Dice,Liver_Dice,Pancreas_Dice,Spleen_Dice,Stomach_Dice,Aorta_HD95_vox,Gallbladder_HD95_vox,Left Kidney_HD95_vox,Right Kidney_HD95_vox,Liver_HD95_vox,Pancreas_HD95_vox,Spleen_HD95_vox,Stomach_HD95_vox
+base,83.69,5.29,4.87,2.64,88.15,64.59,91.98,91.53,95.11,65.15,91.44,81.54,1.94,5.32,1.94,9.05,3.44,4.74,6.53,5.97
+cc_frac_0.2,83.31,5.62,6.12,3.77,86.82,63.11,92.09,92.43,95.29,64.37,91.57,80.78,13.22,8.27,1.8,1.47,2.28,9.04,6.13,6.73
+selective_lcc,82.68,6.26,7.69,4.3,85.14,64.59,92.09,92.43,95.29,65.15,91.57,75.15,23.29,5.32,1.8,1.47,2.28,4.74,6.13,16.45
+lcc,82.39,6.55,8.59,5.18,85.14,63.11,92.09,92.43,95.29,64.37,91.57,75.15,23.29,8.27,1.8,1.47,2.28,9.04,6.13,16.45

@@ -1,0 +1,9 @@
+Row,Model,TrainVolumes,Input,Selection,PostProcessing,Epoch,Resolution,Dice,Dice_std,HD95_vox,HD95_std_vox
+1,final18,18,3 adjacent slices,last epoch (fixed schedule),none,150,native,81.41,4.94,15.52,21.82
+2,final18,18,3 adjacent slices,last epoch (fixed schedule),base,150,native,81.41,4.94,15.52,21.82
+3,dev2d,15,replicated,last epoch,none,150,native,80.12,6.09,15.8,18.35
+4,dev2d,15,replicated,best held-out Dice,none,85,native,80.84,6.22,16.14,18.94
+5,dev3s,15,3 adjacent slices,last epoch,none,150,native,81.0,5.43,16.16,23.64
+6,dev3s,15,3 adjacent slices,best held-out Dice,none,120,native,81.04,5.33,14.97,17.99
+7,baseline epoch 214 (REFERENCE: selected on test),18,replicated,"best test Dice, slice-pooled (not clean)",none,214,native,72.91,10.94,42.04,32.22
+8,baseline epoch 302 (REFERENCE: selected on test),18,replicated,"best test Dice, slice-pooled (not clean)",none,302,native,73.17,11.84,37.74,34.31

@@ -1,0 +1,13 @@
+{
+ "input": "adj3",
+ "dev_model": "dev3s",
+ "post": "base",
+ "dev2d_final_heldout_dice": 80.03,
+ "dev3s_final_heldout_dice": 82.12,
+ "heldout_cases": [
+  "case0033",
+  "case0031",
+  "case0010"
+ ],
+ "epochs": 150
+}

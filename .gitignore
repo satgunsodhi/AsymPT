@@ -1,7 +1,13 @@
 /.venv
+pyvenv.cfg
 __pycache__
-outputs
 .test
 .*
 AGENTS.md
 paper
+*.pth
+# results: only the runs reported in the README and paper are published
+outputs/*
+!outputs/retrain_run/
+!outputs/retrain_run_v3/
+!outputs/orientation_resolution/

@@ -1,0 +1,4 @@
+case,seed_used,Aorta_voxels,Gallbladder_voxels,Left Kidney_voxels,Right Kidney_voxels,Liver_voxels,Pancreas_voxels,Spleen_voxels,Stomach_voxels
+case0033,42,10082,1988,10608,15000,118011,6686,19640,31796
+case0031,42,13823,3372,14962,14726,148227,6974,25465,14979
+case0010,42,8966,1763,18929,15329,215620,7639,9690,103916

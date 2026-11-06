@@ -1,0 +1,11 @@
+test,passed,detail
+"aug ON, fixed seed: same item twice is identical",True,8 items
+"middle channel == base channel 0 (aug OFF, all items)",True,1866 items
+"aug ON, same seed: middle channel + label == base item (same transform)",True,"8 items, max |diff| = 0.00e+00"
+"ch0 = z-1, ch2 = z+1, same case (non-edge); edges clamped",True,"1836 interior, 30 edge"
+"image (3,224,224), label shape unchanged",True,"image (3, 224, 224), label (224, 224)"
+"[held-out] aug ON, fixed seed: same item twice is identical",True,8 items
+"[held-out] middle channel == base channel 0 (aug OFF, all items)",True,345 items
+"[held-out] aug ON, same seed: middle channel + label == base item (same transform)",True,"8 items, max |diff| = 0.00e+00"
+"[held-out] ch0 = z-1, ch2 = z+1, same case (non-edge); edges clamped",True,"339 interior, 6 edge"
+"[held-out] image (3,224,224), label shape unchanged",True,"image (3, 224, 224), label (224, 224)"

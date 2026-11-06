@@ -1,0 +1,19 @@
+{
+ "upright_heldout_mean": 85.26,
+ "v3_heldout_mean": 83.76,
+ "gain": 1.5,
+ "margin": 0.5,
+ "epochs_averaged": [
+  135,
+  140,
+  145,
+  150
+ ],
+ "promoted": true,
+ "heldout_cases": [
+  "case0033",
+  "case0031",
+  "case0010"
+ ],
+ "augmentation": "upright"
+}

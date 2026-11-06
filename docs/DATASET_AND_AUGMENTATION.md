@@ -9,7 +9,7 @@ This document provides complete documentation for dataset processing, intensity 
 The primary benchmark dataset is the **Synapse Multi-Atlas Segmentation Challenge** dataset, containing 30 clinical abdominal CT scans (2,211 axial slices for training, 12 volumes for testing).
 
 ### 1.1 Class Mapping Definition (`num_classes=9`)
-Defined in [`asympt/datasets/synapse.py:L43-L60`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py#L43-L60), [`evaluate.py:L76-L80`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/evaluate.py#L76-L80), and [`configs/config.yaml:L74-L85`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/configs/config.yaml#L74-L85):
+Defined in [`asympt/datasets/synapse.py`](../asympt/datasets/synapse.py), [`evaluate.py`](../evaluate.py), and [`configs/config.yaml`](../configs/config.yaml):
 
 | Index | Organ Target | Hex Color Code | Color Identifier |
 | :--- | :--- | :--- | :--- |
@@ -27,7 +27,7 @@ Defined in [`asympt/datasets/synapse.py:L43-L60`](file:///c:/Users/Satgu/Documen
 
 ## 2. Intensity Normalization & Preprocessing
 
-CT images have native intensities measured in Hounsfield Units (HU). Preprocessing steps implemented in [`asympt/datasets/synapse.py:L178-L208`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py#L178-L208) and [`asympt/datasets/synapse.py:L316-L345`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py#L316-L345):
+CT images have native intensities measured in Hounsfield Units (HU). Preprocessing steps implemented in [`asympt/datasets/synapse.py`](../asympt/datasets/synapse.py) and [`asympt/datasets/synapse.py`](../asympt/datasets/synapse.py):
 
 1. **Hounsfield Unit (HU) Window Clamping:**
    $$I_{\text{clipped}} = \text{clip}(I, -1000, 1000)$$
@@ -44,7 +44,7 @@ CT images have native intensities measured in Hounsfield Units (HU). Preprocessi
 
 ---
 
-## 3. High-Throughput RAM-Caching: [`CachedSynapseDataset`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py#L251-L392)
+## 3. High-Throughput RAM-Caching: [`CachedSynapseDataset`](../asympt/datasets/synapse.py#L42-L193)
 
 ### 3.1 Problem Diagnosis
 On cloud GPUs (Kaggle/Colab with 2–4 vCPUs), standard dataset loaders repeatedly open `.h5`/`.npz` files from disk, execute CPU-bound `scipy.ndimage.zoom`, and apply CPU displacement fields on every `__getitem__` call. This caused severe CPU bottlenecks:
@@ -53,13 +53,13 @@ On cloud GPUs (Kaggle/Colab with 2–4 vCPUs), standard dataset loaders repeated
 
 ### 3.2 Solution Implementation
 `CachedSynapseDataset` pre-processes the entire dataset into RAM during initialization:
-- All 2,211 training slices are loaded, windowed, resized, normalized, and converted to `torch.Tensor` during `__init__` ([`asympt/datasets/synapse.py:L284-L345`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py#L284-L345)).
-- `__getitem__` performs fast in-memory tensor cloning and tensor-based GPU/CPU augmentations ([`asympt/datasets/synapse.py:L349-L369`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/datasets/synapse.py#L349-L369)).
+- All 2,211 training slices are loaded, windowed, resized, normalized, and converted to `torch.Tensor` during `__init__` ([`asympt/datasets/synapse.py:L59-L76`](../asympt/datasets/synapse.py#L59-L76)).
+- `__getitem__` performs fast in-memory tensor cloning and tensor-based GPU/CPU augmentations ([`asympt/datasets/synapse.py:L147-L170`](../asympt/datasets/synapse.py#L147-L170)).
 - GPU utilization increased to **$>95\%$**, speeding up training by **~3.5×**.
 
 ---
 
-## 4. Advanced Medical Augmentation Suite: [`asympt/utils/augmentation.py`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py)
+## 4. Advanced Medical Augmentation Suite: [`asympt/utils/augmentation.py`](../asympt/utils/augmentation.py)
 
 To close the generalization gap (train Dice ~96% vs. val Dice ~88%) without distorting true anatomical topology, AsymPT uses a dedicated 4-stage pipeline:
 
@@ -119,16 +119,16 @@ Raw Cached Slice (Image, Label)
 > (`rot90=True`, `small_rotation_deg=0`) reproduce the v3 augmentation exactly, random draws included.
 
 ### 4.1 Fast Coarse-Grid Elastic Deformation
-- **Function:** [`elastic_deformation(image, label, alpha=8.0, grid_size=6, p=0.3)`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py)
+- **Function:** [`elastic_deformation(image, label, alpha=8.0, grid_size=6, p=0.3)`](../asympt/utils/augmentation.py)
 - **Method:** Draws displacements uniform in $[-\alpha, \alpha]$ pixels ($\alpha = 8$) on a coarse $6\times 6$ control grid and upsamples them bicubically to $(224\times 224)$, so neighbouring pixels move together (no tearing). Applied to images via bilinear grid sampling and to labels via nearest-neighbor grid sampling.
 
 ### 4.2 Random Scale & Crop
-- **Function:** [`random_scale_crop(image, label, scale_range=(0.8, 1.2), p=0.5)`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py#L86-L147)
+- **Function:** [`random_scale_crop(image, label, scale_range=(0.8, 1.2), p=0.5)`](../asympt/utils/augmentation.py#L83-L142)
 - **Method:** Resizes $(H, W)$ by scale factor $s \in [0.8, 1.2]$. For $s \ge 1.0$, a random $224\times 224$ crop is extracted; for $s < 1.0$, the shrunken slice is placed at a random offset on a canvas filled with each channel's minimum (air; the input is z-scored, so 0 would be mid-grey tissue) and background label.
 
 ### 4.3 Cutout (Random Erasing)
-- **Function:** [`cutout(image, label, num_holes=1, hole_size_range=(0.05, 0.15), p=0.3)`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py#L150-L190)
+- **Function:** [`cutout(image, label, num_holes=1, hole_size_range=(0.05, 0.15), p=0.3)`](../asympt/utils/augmentation.py#L145-L184)
 - **Method:** Selects a random rectangle occupying 5–15% of the slice and sets image pixels to zero. The target label mask is left completely intact, forcing the network to predict occluded organ segments based on global anatomical relationships.
 
 ### 4.4 Master Orchestrator
-- **Function:** [`apply_augmentation_pipeline(image, label, enable_elastic=True, enable_scale_crop=True, enable_cutout=True, enable_basic=True)`](file:///c:/Users/Satgu/Documents/VS%20Code/AsymPT/asympt/utils/augmentation.py#L192-L264).
+- **Function:** [`apply_augmentation_pipeline(image, label, enable_elastic=True, enable_scale_crop=True, enable_cutout=True, enable_basic=True)`](../asympt/utils/augmentation.py#L187-L258).

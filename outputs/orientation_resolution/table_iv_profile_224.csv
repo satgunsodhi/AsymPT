@@ -1,0 +1,7 @@
+InputSize,Stage,Params,Params (M),FLOPs (G),Param Share (%),FLOP Share (%)
+224,Backbone (EfficientNet-B3),10103336,10.1,1.86,50.2,6.2
+224,Parallel Hybrid Block (28x28),500200,0.5,0.79,2.5,2.6
+224,Swin Bottleneck (14x14),4945584,4.95,1.91,24.6,6.4
+224,AFNet Decoder + Attention,3697745,3.7,24.71,18.4,82.3
+224,Projections & Context Fusion,882880,0.88,0.74,4.4,2.5
+224,Total Model,20129745,20.13,30.01,100.0,100.0

@@ -1,0 +1,19 @@
+Ours,Ours Dice (native),Baseline,Baseline Dice,Margin (pp)
+v3,81.41,U-Net,76.85,4.56
+v3,81.41,TransUNet,77.48,3.93
+v3,81.41,UNETR,78.35,3.06
+v3,81.41,Swin-Unet,79.13,2.28
+v3,81.41,MISSFormer,81.96,-0.55
+v3,81.41,Swin UNETR,83.48,-2.07
+v4,82.31,U-Net,76.85,5.46
+v4,82.31,TransUNet,77.48,4.83
+v4,82.31,UNETR,78.35,3.96
+v4,82.31,Swin-Unet,79.13,3.18
+v4,82.31,MISSFormer,81.96,0.35
+v4,82.31,Swin UNETR,83.48,-1.17
+r336,83.62,U-Net,76.85,6.77
+r336,83.62,TransUNet,77.48,6.14
+r336,83.62,UNETR,78.35,5.27
+r336,83.62,Swin-Unet,79.13,4.49
+r336,83.62,MISSFormer,81.96,1.66
+r336,83.62,Swin UNETR,83.48,0.14
