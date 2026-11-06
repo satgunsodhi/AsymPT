@@ -12,9 +12,9 @@
 </div>
 
 AsymPT is a 2D hybrid CNN–Transformer for medical image segmentation. It places each kind of layer where it pays
-off: convolutions only at the high-resolution stages, where attention is expensive; a convolution branch and a Swin
-branch side by side at 28², fused by a learned gate; and a stack of Swin blocks at the 14² bottleneck, where global
-context matters most. With 20.1M parameters it is about a fifth of the size of TransUNet.
+off: a convolutional encoder throughout, with self-attention added only at the two coarsest scales, as a Swin
+branch working beside a convolution branch at 28² (fused by a learned gate) and as a stack of Swin blocks at the
+14² bottleneck, where global context matters most. With 20.1M parameters it is about a fifth of the size of TransUNet.
 
 **Authors:** Satgun Singh Sodhi and Dega Nagaraju (supervisor, corresponding author), School of Computer Science and
 Engineering, Vellore Institute of Technology, Vellore, India.
@@ -86,25 +86,21 @@ Full tables (HD95, 224² scores, per-case results, the earlier runs v2 and v3, r
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    X["3 adjacent CT slices<br/>224 × 224"] --> E["EfficientNet-B3<br/>CNN encoder"]
-    E -- "F2 · 28²" --> H["Parallel Hybrid Block · 28²<br/>CNN branch ∥ Swin branch<br/>gated fusion"]
-    E -- "F3 · 14²" --> C["Gated F4 → F3<br/>context fusion"]
-    E -- "F4 · 7²" --> C
-    C --> S["Dual-Swin bottleneck · 14²<br/>6 Swin blocks<br/>+ global context vector (FiLM)"]
-    E -- "F1 · 56² (+ 112² skip)" --> D["Decoder<br/>attention-gated skips"]
-    H --> D
-    S --> D
-    D --> Y["9-class mask<br/>224 × 224"]
-```
+<p align="center">
+  <img src="docs/figures/architecture.png" alt="AsymPT architecture: EfficientNet-B3 encoder; parallel hybrid block at 28×28 (convolution and Swin branches fused by a channel-wise gate) feeding the decoder as a skip; Swin bottleneck at 14×14 with context gate and global context conditioning; attention-gated decoder to a 9-class 224×224 mask" width="820">
+</p>
 
-| Resolution | Component | Why there |
+<p align="center"><sub>Blue: convolution · orange: Swin self-attention · grey: gating / conditioning. Shapes for a 224² input.</sub></p>
+
+| Stage | Resolution | What it does |
 |---|---|---|
-| 112², 56² | EfficientNet-B3 (ImageNet-pretrained) | Attention is too expensive at high resolution; convolutions capture local detail |
-| 28² | **Parallel Hybrid Block**: CNN and Swin branches, fused by a learned channel-wise gate | Global context becomes affordable while local texture still matters |
-| 14² | **Dual-Swin bottleneck**: 6 Swin blocks; the 7² features gated in first; a global context vector modulates the output (FiLM) | Global reasoning at the coarsest scale |
-| 14² → 224² | U-Net-style decoder with attention-gated skips, plus a direct 112² skip | Recovers boundaries; auxiliary heads give deep supervision during training only |
+| **Encoder** | 112² → 7² | EfficientNet-B3 (ImageNet weights), convolution only. Its features F1–F4 at 56², 28², 14² and 7² are projected by 1×1 convolutions. |
+| **Parallel hybrid block** | 28² | A convolution branch (2 depthwise-separable blocks with a residual) and an attention branch (2 Swin blocks, 4 heads, 7×7 windows) run side by side on the 28² features. A channel-wise gate weighs and fuses them. The result is the decoder's 28² skip. |
+| **Swin bottleneck** | 14² | The 7² features are upsampled and added to the 14² features through a learned gate; 6 Swin blocks (8 heads, 7×7 windows) follow. Their pooled output, a global context vector, rescales and shifts the bottleneck features (FiLM) and gates them again on entry to the decoder. |
+| **Decoder** | 14² → 224² | Four 2× upsampling steps, each fusing an attention-gated skip (hybrid block at 28², F1 at 56², upsampled F1 at 112²) with two 3×3 convolutions; a small head (3×3, then 1×1 convolution) gives the 9 class maps. Auxiliary heads at 28² and 56² add deep supervision during training only. |
+
+Attention is used only at 28² and 14², where a 7×7 attention window already spans a quarter and a half of the image
+width and costs little; the high-resolution stages stay convolutional.
 
 Training loss: Dice + label-smoothed cross-entropy + focal + boundary loss (ramped in from epoch 10 to 60). Details:
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/LOSSES_AND_TRAINING.md`](docs/LOSSES_AND_TRAINING.md).
