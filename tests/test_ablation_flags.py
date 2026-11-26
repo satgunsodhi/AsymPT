@@ -72,3 +72,32 @@ def test_stem_skip_param_delta():
 def test_unknown_skip_source_raises():
     with pytest.raises(ValueError):
         AsymPT(pretrained=False, skip_112_source="foo")
+
+
+def test_no_attn28_has_no_transformer_branch():
+    default = AsymPT(pretrained=False, use_deep_supervision=False)
+    m = AsymPT(pretrained=False, use_deep_supervision=False, attn_28=False).eval()
+    assert not hasattr(m.hybrid_block, "trans_branch")
+    assert not hasattr(m.hybrid_block, "fusion")
+    assert _n_params(default) - _n_params(m) == 414_920 + 49_696
+    with torch.no_grad():
+        seg = m(torch.randn(2, 3, 224, 224))["seg"]
+    assert seg.shape == (2, 9, 224, 224)
+
+
+def test_concat_fusion_drops_only_the_gate():
+    default = AsymPT(pretrained=False, use_deep_supervision=False)
+    m = AsymPT(pretrained=False, use_deep_supervision=False, fusion="concat").eval()
+    assert _n_params(default) - _n_params(m) == 16_672
+    assert not hasattr(m.hybrid_block.fusion, "gate")
+    assert hasattr(m.hybrid_block.fusion, "fusion_conv")
+    with torch.no_grad():
+        seg = m(torch.randn(2, 3, 224, 224))["seg"]
+    assert seg.shape == (2, 9, 224, 224)
+
+
+def test_bad_fusion_args_raise():
+    with pytest.raises(ValueError):
+        AsymPT(pretrained=False, fusion="sum")
+    with pytest.raises(ValueError):
+        AsymPT(pretrained=False, attn_28=False, fusion="concat")

@@ -78,6 +78,11 @@ class AsymPT(nn.Module):
             'f1_upsample' (default, v4): bilinear upsample of the projected F1
             (56×56) followed by a 3×3 conv. 'stem': the encoder's real 112×112
             stem map (24 ch) through a 1×1 conv.
+        attn_28: If False (ablation), the 28×28 hybrid block has no Swin
+            branch and no fusion; it is the CNN branch alone.
+        fusion: How the two 28×28 branches are fused: 'gate' (default, gated
+            fusion) or 'concat' (plain concatenation + 1×1 conv, no gate).
+            'concat' requires attn_28=True.
     """
     
     def __init__(
@@ -92,7 +97,9 @@ class AsymPT(nn.Module):
         dropout_rate: float = 0.1,
         img_size: int = 224,
         swin_num_blocks: int = 6,
-        skip_112_source: str = 'f1_upsample'
+        skip_112_source: str = 'f1_upsample',
+        attn_28: bool = True,
+        fusion: str = 'gate'
     ):
         super().__init__()
         
@@ -101,6 +108,12 @@ class AsymPT(nn.Module):
                 f"skip_112_source must be 'f1_upsample' or 'stem', got {skip_112_source!r}"
             )
         self.skip_112_source = skip_112_source
+        if fusion not in ('gate', 'concat'):
+            raise ValueError(f"fusion must be 'gate' or 'concat', got {fusion!r}")
+        if not attn_28 and fusion == 'concat':
+            raise ValueError("fusion='concat' needs attn_28=True: with no Transformer branch there is nothing to fuse")
+        self.attn_28 = attn_28
+        self.fusion = fusion
         self.num_classes = num_classes
         self.use_deep_supervision = use_deep_supervision
         self.img_size = img_size
@@ -193,7 +206,9 @@ class AsymPT(nn.Module):
             num_heads=4,
             window_size=7,
             cnn_blocks=2,
-            trans_blocks=2
+            trans_blocks=2,
+            use_transformer=attn_28,
+            gated=(fusion == 'gate')
         )
         
         # ========================================

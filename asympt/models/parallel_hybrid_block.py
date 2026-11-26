@@ -176,20 +176,29 @@ class GatedFusion(nn.Module):
     Learns channel-wise attention weights to adaptively combine features:
     - High weights for CNN when local details matter (boundaries)
     - High weights for Transformer when global context matters (uniform regions)
+    
+    Args:
+        channels: Channels of each branch
+        reduction: Bottleneck reduction of the gate MLP
+        gated: If False (ablation), no gate is built and the two branches are
+            simply concatenated and passed through the fusion convolution.
     """
     
-    def __init__(self, channels: int, reduction: int = 4):
+    def __init__(self, channels: int, reduction: int = 4, gated: bool = True):
         super().__init__()
         
+        self.gated = gated
+        
         # Channel attention for gating
-        self.gate = nn.Sequential(
-            nn.AdaptiveAvgPool2d(1),
-            nn.Flatten(),
-            nn.Linear(channels * 2, channels // reduction),
-            nn.ReLU(inplace=True),
-            nn.Linear(channels // reduction, channels * 2),
-            nn.Sigmoid()
-        )
+        if gated:
+            self.gate = nn.Sequential(
+                nn.AdaptiveAvgPool2d(1),
+                nn.Flatten(),
+                nn.Linear(channels * 2, channels // reduction),
+                nn.ReLU(inplace=True),
+                nn.Linear(channels // reduction, channels * 2),
+                nn.Sigmoid()
+            )
         
         # Final fusion convolution
         self.fusion_conv = nn.Sequential(
@@ -203,6 +212,9 @@ class GatedFusion(nn.Module):
         cnn_feat: torch.Tensor, 
         trans_feat: torch.Tensor
     ) -> torch.Tensor:
+        if not self.gated:
+            return self.fusion_conv(torch.cat([cnn_feat, trans_feat], dim=1))
+        
         B, C, H, W = cnn_feat.shape
         
         # Concatenate features for gate computation
@@ -261,6 +273,9 @@ class ParallelHybridBlock(nn.Module):
         window_size: Window size for Swin Transformer
         cnn_blocks: Number of CNN blocks
         trans_blocks: Number of Transformer blocks
+        use_transformer: If False (ablation), neither the Transformer branch
+            nor the fusion is built and the block returns the CNN branch alone.
+        gated: If False (ablation), plain concatenation fusion without the gate.
     """
     
     def __init__(
@@ -272,11 +287,14 @@ class ParallelHybridBlock(nn.Module):
         window_size: int = 7,
         cnn_blocks: int = 2,
         trans_blocks: int = 2,
+        use_transformer: bool = True,
+        gated: bool = True,
     ):
         super().__init__()
         
         self.in_channels = in_channels
         self.out_channels = out_channels
+        self.use_transformer = use_transformer
         
         # CNN Branch for local details
         self.cnn_branch = CNNBranch(
@@ -285,30 +303,34 @@ class ParallelHybridBlock(nn.Module):
             num_blocks=cnn_blocks
         )
         
-        # Transformer Branch for global context
-        self.trans_branch = TransformerBranch(
-            in_channels=in_channels,
-            out_channels=out_channels,
-            img_size=img_size,
-            num_heads=num_heads,
-            window_size=window_size,
-            num_blocks=trans_blocks
-        )
-        
-        # Gated Fusion mechanism
-        self.fusion = GatedFusion(out_channels)
+        if use_transformer:
+            # Transformer Branch for global context
+            self.trans_branch = TransformerBranch(
+                in_channels=in_channels,
+                out_channels=out_channels,
+                img_size=img_size,
+                num_heads=num_heads,
+                window_size=window_size,
+                num_blocks=trans_blocks
+            )
+            
+            # Gated Fusion mechanism
+            self.fusion = GatedFusion(out_channels, gated=gated)
     
-    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, Optional[torch.Tensor]]:
         """
         Forward pass with intermediate feature outputs for analysis.
         
         Returns:
             fused: Final fused features
             cnn_feat: CNN branch features (for visualization)
-            trans_feat: Transformer branch features (for visualization)
+            trans_feat: Transformer branch features (for visualization);
+                None when the Transformer branch is ablated
         """
         # Parallel processing
         cnn_feat = self.cnn_branch(x)
+        if not self.use_transformer:
+            return cnn_feat, cnn_feat, None
         trans_feat = self.trans_branch(x)
         
         # Gated fusion
