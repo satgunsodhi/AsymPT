@@ -51,7 +51,7 @@ settings), 150 epochs, and the EMA weights from the last epoch.
 | H1 `dev3s_skip` | 15 dev vols, held-out case0033/0031/0010 | real 112² skip | headline decision |
 | A1 `abl_no_attn28` | all 18 | 28² hybrid block keeps only its CNN branch (no transformer branch, no gate) | attention at 28² |
 | A2 `abl_no_attn14` | all 18 | Swin bottleneck replaced by residual conv blocks of similar parameter count; GCV taken from the global average of their output | attention at 14² |
-| A3 `abl_no_attn` | all 18 | A1 + A2 (no attention anywhere) | the thesis as a whole |
+| A3 `abl_no_attn` | all 18 | A1 + A2: no self-attention (no Transformer at 28² or 14²); the decoder attention gates, `f4_gate` and the GCV FiLM remain | the thesis as a whole |
 | A4 `abl_no_gate` | all 18 | gated fusion becomes ungated concatenation + the same fusion conv | the gate |
 | A5 `abl_no_gcv` | all 18 | GCV removed at both uses: `GlobalContextInjector` → identity, decoder FiLM off (`gcv=None`) | the global context vector |
 | A6 `abl_skip_stem` | all 18 | real 112² skip | the new change, tested once |
@@ -83,8 +83,8 @@ whichever way the decision goes, and that score is reported as it is.
 Defaults must give a bit-identical v4: same parameter count (20,129,745), same state-dict keys, and the same
 fingerprint output as the earlier check. Tests in `tests/` cover each flag's output shape and the v4 default.
 
-Add a dataset module, `asympt/datasets/acdc.py`: 2D slices with 3 adjacent-slice input and edge replication, per-volume
-intensity normalisation, resizing to 224², and 3D volume evaluation for each class.
+Add a dataset module, `asympt/datasets/acdc.py`: 2D slices with 3 adjacent-slice input and edge replication, per-slice
+z-score intensity normalisation, resizing to 224², and 3D volume evaluation for each class.
 
 ## ACDC protocol
 
@@ -136,3 +136,19 @@ intensity normalisation, resizing to 224², and 3D volume evaluation for each cl
 - The exact conv-bottleneck design for A2. Match its parameter count roughly and record the count.
 - How the [−1, 1] ACDC intensities are fed to the encoder (matching what the Synapse pipeline does).
 - The probe for running two GPUs in one session, and the fallback.
+
+## Paper notes for the ablation results
+
+For the write-up after the runs (no paper edits in this work):
+
+- **A2 is not a pure attention-only swap.** `ConvBottleneck` has no stochastic depth, while the Swin bottleneck it
+  replaces uses drop_path rising linearly from 0 to 0.15 over its 6 blocks. It also has no pre/post LayerNorm (it
+  uses BatchNorm inside each of its 4 residual blocks). State both differences next to the A2 row.
+- **Parameter counts differ by variant** (measured at 224², 9 classes, from `AsymPT(...)` on this branch; v4 =
+  20,129,745): A1 19,665,129 (464,616 lighter), A2 20,104,737 (25,008 lighter), A3 19,640,121 (489,624 lighter),
+  A4 20,113,073 (16,672 lighter), A5 19,799,761 (329,984 lighter), A6 20,112,081 (17,664 lighter). The scoring cell
+  writes the same counts, with GFLOPs, to `ablation_profile.csv`; report them beside each effect.
+- **ACDC HD95 is in voxels of an anisotropic grid** (in-plane pixels of roughly 1.4–1.7 mm, several mm between
+  slices), so it is not comparable with HD95 in mm from other papers. Compare methods on Dice, and label HD95 as
+  voxels if it is shown at all.
+- **ACDC intensity** is per-slice z-scored (the Synapse pipeline's `_prep`), applied to the provided [−1, 1] images.
