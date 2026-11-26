@@ -257,11 +257,19 @@ def _quiet_nanmean():
 # ─────────────────────────────────────────────────────────────────────────────
 # Table helpers (keep column names identical across every CSV)
 # ─────────────────────────────────────────────────────────────────────────────
+def _check_names(names: Sequence[str], n_classes: int) -> None:
+    if len(names) != n_classes:
+        raise ValueError(f'{len(names)} class names for {n_classes} scored classes: pass the names '
+                         f'that match score(classes=...), e.g. names=ACDC_NAMES for classes=ACDC_CLASSES')
+
+
 def summary_row(res: Dict, *, names: Sequence[str] = ORGAN_NAMES, **labels) -> Dict:
     """Flat row: labels + Dice/Dice_std/HD95/HD95_std + per-class Dice + per-class HD95.
 
     `names` (keyword-only, so it cannot collide with a label) names the score()
-    columns in order: ORGAN_NAMES for Synapse, ACDC_NAMES for ACDC."""
+    columns in order: ORGAN_NAMES for Synapse, ACDC_NAMES for ACDC. ValueError
+    if their number differs from the number of scored classes."""
+    _check_names(names, len(res['organ_dice']))
     row = dict(labels)
     row.update({
         'Dice': round(res['dice'], 2),
@@ -279,6 +287,7 @@ def summary_row(res: Dict, *, names: Sequence[str] = ORGAN_NAMES, **labels) -> D
 def per_case_frame(res: Dict, names: Sequence[str] = ORGAN_NAMES):
     """(n_cases x C) Dice and HD95 (vox) per case as a DataFrame; `names` as in summary_row."""
     import pandas as pd
+    _check_names(names, np.shape(res['per_case_dice'])[1])
     rows = []
     for i, cid in enumerate(res['case_ids']):
         r = {'Case': cid}

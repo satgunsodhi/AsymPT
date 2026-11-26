@@ -191,7 +191,9 @@ def test_variant_round_trips_through_checkpoint_config(flags):
     rebuilt = AsymPT(pretrained=False, **kw)
     rebuilt.load_state_dict(src.state_dict(), strict=True)
     # flags in 'args' are picked up too
-    assert model_kwargs_from_checkpoint({'args': dict(flags)})['swin_num_blocks'] == 6
+    kw_args = model_kwargs_from_checkpoint({'args': dict(flags)})
+    for k, v in flags.items():
+        assert kw_args[k] == v
 
 
 def test_profile_totals_matches_param_count():

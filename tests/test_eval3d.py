@@ -4,8 +4,9 @@ import torch
 from medpy.metric.binary import dc, hd95
 from torch.utils.data import DataLoader, Dataset
 
-from asympt.utils.eval3d import (ACDC_CLASSES, ACDC_NAMES, keep_cc_frac, keep_largest_cc,
-                          per_case_frame, predict_cases, score, selective_lcc, summary_row)
+from asympt.utils.eval3d import (ACDC_CLASSES, ACDC_NAMES, ORGAN_NAMES, keep_cc_frac,
+                          keep_largest_cc, per_case_frame, predict_cases, score,
+                          selective_lcc, summary_row)
 
 
 def _vol(shape=(6, 16, 16)):
@@ -223,6 +224,23 @@ def test_summary_row_custom_names():
     frame = per_case_frame(res, names=ACDC_NAMES)
     assert 'LV_Dice' in frame.columns and 'Aorta_Dice' not in frame.columns
     assert len(frame) == 2
+
+
+def test_table_helpers_raise_on_mismatched_names():
+    P, G = _acdc_like()
+    res = score(P, G, classes=ACDC_CLASSES)   # 3 classes
+    with pytest.raises(ValueError):
+        summary_row(res)                      # default ORGAN_NAMES: 8 names
+    with pytest.raises(ValueError):
+        per_case_frame(res)
+    with pytest.raises(ValueError):
+        summary_row(res, names=ACDC_NAMES[:2])
+    syn = score({'A': P['A']}, {'A': G['A']})  # Synapse default: 8 classes, default names still accepted
+    assert len(syn['organ_dice']) == len(ORGAN_NAMES) == 8
+    with pytest.raises(ValueError):
+        summary_row(syn, names=ACDC_NAMES)
+    assert all(f'{o}_Dice' in summary_row(syn) for o in ORGAN_NAMES)
+    assert list(per_case_frame(syn).columns[1:9]) == [f'{o}_Dice' for o in ORGAN_NAMES]
 
 
 def test_parallel_custom_classes_matches_serial():

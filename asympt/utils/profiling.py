@@ -37,6 +37,12 @@ def profile_totals(model, x: torch.Tensor) -> Dict[str, float]:
 def profile_table_iv(model, x: torch.Tensor) -> Tuple['object', Dict[str, float]]:
     """Profile an AsymPT model (eval mode, no deep supervision) on input x.
 
+    For the default (v4) architecture only: it re-runs the default stages one
+    by one (f4_gate, swin_bottleneck, gcv_injector, the upsampled 112x112 skip
+    through skip_112_proj), so a variant built with the ablation switches
+    (ABLATION_KEYS) fails or gets wrong per-stage numbers. For ablation
+    variants use profile_totals.
+
     Returns (DataFrame with the Table IV rows, totals dict with raw
     'params' and 'flops').
     """
