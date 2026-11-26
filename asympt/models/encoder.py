@@ -4,7 +4,8 @@ AsymPT: EfficientNet-B3 Encoder with Feature Pyramid
 Extracts multi-scale features from input images using EfficientNet-B3.
 Outputs feature pyramid at multiple resolutions for the hybrid processing stages.
 
-Feature Pyramid:
+Feature Pyramid (named by timm stage index; default out_indices=(1, 2, 3, 4)):
+- F0: 112×112×24 (stem; only returned when out_indices includes 0)
 - F1: 56×56×32 (high-resolution details)
 - F2: 28×28×48 (mid-level features) - PRIMARY HYBRID PATHWAY
 - F3: 14×14×136 (semantic features) - TRANSFORMER BOTTLENECK
@@ -33,7 +34,9 @@ class EfficientNetEncoder(nn.Module):
     Args:
         pretrained: Use ImageNet pretrained weights
         freeze_stages: Number of stages to freeze (0-4)
-        out_indices: Which stages to output features from
+        out_indices: Which timm stages to output features from. Features are
+            named by stage index ('f{idx}'), so (1, 2, 3, 4) gives f1..f4 and
+            (0, 1, 2, 3, 4) additionally gives the 112×112 stem map 'f0'.
     """
     
     def __init__(
@@ -57,11 +60,10 @@ class EfficientNetEncoder(nn.Module):
         # Get feature info for channel dimensions
         self.feature_info = self.backbone.feature_info
         # Map output indices to actual channel counts
-        # out_indices=(1,2,3,4) means we get feature_info at indices 1,2,3,4
-        # which correspond to our f1, f2, f3, f4
+        # Keyed by timm stage index: out_indices=(1,2,3,4) gives f1..f4
         self.out_channels = {
-            i+1: self.feature_info[idx]['num_chs'] 
-            for i, idx in enumerate(out_indices)
+            idx: self.feature_info[idx]['num_chs']
+            for idx in out_indices
         }
         
         # Freeze early stages if specified
@@ -86,7 +88,8 @@ class EfficientNetEncoder(nn.Module):
             x: Input image [B, 3, 224, 224]
             
         Returns:
-            Dictionary of features at each scale:
+            Dictionary of features at each scale, named by stage index:
+            - 'f0': [B, 24, 112, 112] - Stem (only if 0 is in out_indices)
             - 'f1': [B, 32, 56, 56] - High-res details
             - 'f2': [B, 48, 28, 28] - Mid-level (hybrid pathway)
             - 'f3': [B, 136, 14, 14] - Semantic (transformer bottleneck)
@@ -96,8 +99,8 @@ class EfficientNetEncoder(nn.Module):
         
         # Create named dictionary
         feature_dict = {}
-        for i, feat in enumerate(features):
-            feature_dict[f'f{i+1}'] = feat
+        for idx, feat in zip(self.out_indices, features):
+            feature_dict[f'f{idx}'] = feat
         
         return feature_dict
     

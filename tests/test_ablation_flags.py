@@ -3,6 +3,7 @@ import hashlib
 
 import pytest
 import torch
+import torch.nn as nn
 
 from asympt.models import AsymPT
 
@@ -38,3 +39,36 @@ def test_v4_default_fingerprint():
     assert fp["keys_hash"] == GOLDEN_KEYS_HASH
     assert fp["out_sum"] == pytest.approx(GOLDEN_OUT_SUM, rel=1e-4)
     assert fp["out_abs"] == pytest.approx(GOLDEN_OUT_ABS, rel=1e-4)
+
+
+def _n_params(model):
+    return sum(p.numel() for p in model.parameters())
+
+
+def test_stem_skip_uses_the_112_map():
+    m = AsymPT(pretrained=False, use_deep_supervision=False, skip_112_source="stem").eval()
+    assert m.encoder.out_indices == (0, 1, 2, 3, 4)
+    proj = m.skip_112_proj
+    assert isinstance(proj, nn.Sequential)
+    conv = proj[0]
+    assert isinstance(conv, nn.Conv2d)
+    assert (conv.in_channels, conv.out_channels, conv.kernel_size) == (24, 32, (1, 1))
+    assert conv.bias is None
+    assert isinstance(proj[1], nn.BatchNorm2d)
+    assert isinstance(proj[2], nn.SiLU)
+    assert not any(isinstance(layer, nn.Upsample) for layer in proj)
+    with torch.no_grad():
+        seg = m(torch.randn(2, 3, 224, 224))["seg"]
+    assert seg.shape == (2, 9, 224, 224)
+
+
+def test_stem_skip_param_delta():
+    default = AsymPT(pretrained=False, use_deep_supervision=False)
+    stem = AsymPT(pretrained=False, use_deep_supervision=False, skip_112_source="stem")
+    expected = (24 * 32 + 2 * 32) - (64 * 32 * 9 + 2 * 32)
+    assert _n_params(stem) - _n_params(default) == expected
+
+
+def test_unknown_skip_source_raises():
+    with pytest.raises(ValueError):
+        AsymPT(pretrained=False, skip_112_source="foo")

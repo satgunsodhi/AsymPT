@@ -74,6 +74,10 @@ class AsymPT(nn.Module):
         decoder_channels: Channel progression in decoder
         use_deep_supervision: Enable deep supervision during training
         dropout_rate: Dropout rate for regularization
+        skip_112_source: Where the 112×112 decoder skip comes from.
+            'f1_upsample' (default, v4): bilinear upsample of the projected F1
+            (56×56) followed by a 3×3 conv. 'stem': the encoder's real 112×112
+            stem map (24 ch) through a 1×1 conv.
     """
     
     def __init__(
@@ -87,10 +91,16 @@ class AsymPT(nn.Module):
         use_deep_supervision: bool = True,
         dropout_rate: float = 0.1,
         img_size: int = 224,
-        swin_num_blocks: int = 6
+        swin_num_blocks: int = 6,
+        skip_112_source: str = 'f1_upsample'
     ):
         super().__init__()
         
+        if skip_112_source not in ('f1_upsample', 'stem'):
+            raise ValueError(
+                f"skip_112_source must be 'f1_upsample' or 'stem', got {skip_112_source!r}"
+            )
+        self.skip_112_source = skip_112_source
         self.num_classes = num_classes
         self.use_deep_supervision = use_deep_supervision
         self.img_size = img_size
@@ -102,7 +112,10 @@ class AsymPT(nn.Module):
         # ========================================
         # Stage 1: EfficientNet-B3 Encoder
         # ========================================
-        self.encoder = EfficientNetEncoder(pretrained=pretrained)
+        if skip_112_source == 'stem':
+            self.encoder = EfficientNetEncoder(pretrained=pretrained, out_indices=(0, 1, 2, 3, 4))
+        else:
+            self.encoder = EfficientNetEncoder(pretrained=pretrained)
         
         # Get actual encoder output channels
         enc_ch = self.encoder.get_output_channels()
@@ -151,13 +164,22 @@ class AsymPT(nn.Module):
             nn.Sigmoid()
         )
         
-        # Skip projection for 112×112 level: bilinear-upsample F1(56×56,64ch) → (112×112,32ch)
-        self.skip_112_proj = nn.Sequential(
-            nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
-            nn.Conv2d(64, 32, kernel_size=3, padding=1, bias=False),
-            nn.BatchNorm2d(32),
-            nn.SiLU(inplace=True)
-        )
+        # Skip projection for 112×112 level
+        if skip_112_source == 'stem':
+            # Real 112×112 map from the encoder stem (24 ch → 32 ch)
+            self.skip_112_proj = nn.Sequential(
+                nn.Conv2d(enc_ch['f0'], 32, kernel_size=1, bias=False),
+                nn.BatchNorm2d(32),
+                nn.SiLU(inplace=True)
+            )
+        else:
+            # bilinear-upsample F1(56×56,64ch) → (112×112,32ch)
+            self.skip_112_proj = nn.Sequential(
+                nn.Upsample(scale_factor=2, mode='bilinear', align_corners=False),
+                nn.Conv2d(64, 32, kernel_size=3, padding=1, bias=False),
+                nn.BatchNorm2d(32),
+                nn.SiLU(inplace=True)
+            )
         
         # ========================================
         # Stage 2: Parallel Hybrid Block (28×28)
@@ -270,8 +292,11 @@ class AsymPT(nn.Module):
         bottleneck_enhanced = self.gcv_injector(bottleneck_out, gcv)
         bottleneck_enhanced = self.dropout(bottleneck_enhanced)
         
-        # Create 112×112 skip from F1
-        skip_112 = self.skip_112_proj(f1)  # 56×56,64ch → 112×112,32ch
+        # Create 112×112 skip
+        if self.skip_112_source == 'stem':
+            skip_112 = self.skip_112_proj(encoder_features['f0'])  # 112×112,24ch → 32ch
+        else:
+            skip_112 = self.skip_112_proj(f1)  # 56×56,64ch → 112×112,32ch
         
         decoder_outputs = self.decoder(
             bottleneck_features=bottleneck_enhanced,
