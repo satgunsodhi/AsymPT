@@ -32,7 +32,7 @@ class SynapseSliceDataset(Dataset):
 
     def __init__(self, data_dir, img_size=224, augment=False, advanced_augment=True,
                  cases: Sequence[str] = None, show_progress=True, mirror_flips=True,
-                 rot90=True, small_rotation_deg=0.0):
+                 rot90=True, small_rotation_deg=0.0, files: Sequence[str] = None):
         self.img_size = img_size
         self.augment = augment
         self.advanced_augment = advanced_augment and augment
@@ -47,11 +47,14 @@ class SynapseSliceDataset(Dataset):
         self.rot90 = rot90
         self.small_rotation_deg = float(small_rotation_deg)
 
-        files = [
-            os.path.join(data_dir, f)
-            for f in sorted(os.listdir(data_dir))
-            if f.endswith('.h5') or f.endswith('.npz')
-        ]
+        if files is None:
+            files = [
+                os.path.join(data_dir, f)
+                for f in sorted(os.listdir(data_dir))
+                if f.endswith('.h5') or f.endswith('.npz')
+            ]
+        else:  # explicit file list (e.g. ACDC's split lists): skip the directory listing
+            files = list(files)
         if cases is not None:  # optional: restrict to a subset of cases (tests)
             keep = set(cases)
             files = [f for f in files if os.path.basename(f).split('_')[0].split('.')[0] in keep]
