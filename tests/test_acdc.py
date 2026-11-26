@@ -109,7 +109,7 @@ def test_fetch_acdc_rejects_bad_hash(tmp_path, monkeypatch):
 def test_fetch_acdc_extracts_when_hashes_match(tmp_path, monkeypatch):
     src = tmp_path / 'src.zip'
     _fake_zip(src, {'ACDC/lists_ACDC/train.txt': 'a\n', 'ACDC/lists_ACDC/valid.txt': '',
-                    'ACDC/lists_ACDC/test.txt': ''})
+                    'ACDC/lists_ACDC/test.txt': '', 'ACDC/train/a': 'x'})
     _serve(monkeypatch, src.read_bytes())
     monkeypatch.setattr(acdc, 'EXPECTED_ITEMS', {'train': 1, 'valid': 0, 'test': 0})
     dest = tmp_path / 'dest'
@@ -137,14 +137,62 @@ def test_fetch_acdc_blocks_zip_slip(tmp_path, monkeypatch):
     assert not (tmp_path / 'escaped.txt').exists()
 
 
+def _extracted(root, missing=()):
+    items = {'train': ['a', 'b'], 'valid': ['c'], 'test': ['d']}
+    for split, names in items.items():
+        _write_list(root, split, names)
+        (root / split).mkdir(parents=True, exist_ok=True)
+        for n in names:
+            if f'{split}/{n}' not in missing:
+                (root / split / n).write_text('x')
+    return {s: len(v) for s, v in items.items()}
+
+
 def test_fetch_acdc_reuses_extracted_folder(tmp_path, monkeypatch):
     root = tmp_path / 'ACDC'
-    _write_list(root, 'train', ['a', 'b'])
-    _write_list(root, 'valid', ['c'])
-    _write_list(root, 'test', ['d'])
-    monkeypatch.setattr(acdc, 'EXPECTED_ITEMS', {'train': 2, 'valid': 1, 'test': 1})
+    monkeypatch.setattr(acdc, 'EXPECTED_ITEMS', _extracted(root))
 
     def boom(url, path):
         raise AssertionError('must not download')
     monkeypatch.setattr(acdc, '_download', boom)
     assert fetch_acdc(tmp_path) == root
+
+
+def test_fetch_acdc_refetches_when_a_listed_file_is_missing(tmp_path, monkeypatch):
+    root = tmp_path / 'ACDC'
+    monkeypatch.setattr(acdc, 'EXPECTED_ITEMS', _extracted(root, missing={'valid/c'}))
+    calls = []
+
+    def refused(url, path):
+        calls.append(url)
+        raise OSError('network down')
+    monkeypatch.setattr(acdc, '_download', refused)
+    with pytest.raises(OSError):
+        fetch_acdc(tmp_path)   # list counts alone would have reused the incomplete folder
+    assert len(calls) == 1
+
+    src = tmp_path / 'src.zip'   # a verified re-fetch restores the missing file and is then accepted
+    _fake_zip(src, {'ACDC/valid/c': 'x'})
+    _serve(monkeypatch, src.read_bytes())
+    assert fetch_acdc(tmp_path) == root and (root / 'valid' / 'c').is_file()
+
+
+def test_download_has_a_timeout(tmp_path, monkeypatch):
+    seen = {}
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return b''
+
+    def fake_urlopen(url, timeout=None):
+        seen['timeout'] = timeout
+        return Resp()
+    monkeypatch.setattr(acdc.urllib.request, 'urlopen', fake_urlopen)
+    acdc._download('https://example.invalid/x', tmp_path / 'x')
+    assert seen['timeout'] == acdc.DOWNLOAD_TIMEOUT_S == 60

@@ -50,9 +50,12 @@ def _read_list(root: Path, split: str) -> list:
     return (Path(root) / 'lists_ACDC' / f'{split}.txt').read_text().split()
 
 
+DOWNLOAD_TIMEOUT_S = 60   # per blocking socket operation: a stalled connection raises instead of hanging
+
+
 def _download(url: str, path) -> None:
     """Stream `url` to `path` (module-level so tests can replace it)."""
-    with urllib.request.urlopen(url) as resp, open(path, 'wb') as out:
+    with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_S) as resp, open(path, 'wb') as out:
         while True:
             chunk = resp.read(1 << 20)
             if not chunk:
@@ -70,17 +73,20 @@ def _hashes(path) -> tuple:
 
 
 def _already_extracted(root: Path) -> bool:
+    """True if every split list has the expected item count and every listed file exists."""
     try:
-        return all(len(_read_list(root, s)) == n for s, n in EXPECTED_ITEMS.items())
+        lists = {s: _read_list(root, s) for s in EXPECTED_ITEMS}
     except OSError:
         return False
+    return all(len(lists[s]) == n and all((root / s / item).is_file() for item in lists[s])
+               for s, n in EXPECTED_ITEMS.items())
 
 
 def fetch_acdc(dest_dir) -> Path:
     """Download (if needed), verify and extract ACDC; return `<dest_dir>/ACDC`.
 
     An existing extracted folder whose three list files have the expected item
-    counts is reused. Otherwise the zip is downloaded to a temporary name and
+    counts, and in which every listed file exists, is reused. Otherwise the zip is downloaded to a temporary name and
     both its md5 and sha256 must match, else the partial file is deleted and
     RuntimeError is raised. Zip members that would land outside `dest_dir` are
     rejected before anything is extracted.
@@ -111,7 +117,7 @@ def fetch_acdc(dest_dir) -> Path:
             tmp.unlink()
     if not _already_extracted(root):
         raise RuntimeError(f'{root} does not hold the expected ACDC split lists '
-                           f'{EXPECTED_ITEMS} after extraction')
+                           f'{EXPECTED_ITEMS} and their files after extraction')
     return root
 
 
