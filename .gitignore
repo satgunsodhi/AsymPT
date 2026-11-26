@@ -11,3 +11,6 @@ outputs/*
 !outputs/retrain_run/
 !outputs/retrain_run_v3/
 !outputs/orientation_resolution/
+!outputs/ablation_acdc/
+outputs/ablation_acdc/smoke/
+!outputs/ablation_acdc/.gitkeep
