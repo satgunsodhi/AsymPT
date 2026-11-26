@@ -4,8 +4,8 @@ import torch
 from medpy.metric.binary import dc, hd95
 from torch.utils.data import DataLoader, Dataset
 
-from asympt.utils.eval3d import (keep_cc_frac, keep_largest_cc, predict_cases, score,
-                          selective_lcc)
+from asympt.utils.eval3d import (ACDC_CLASSES, ACDC_NAMES, keep_cc_frac, keep_largest_cc,
+                          per_case_frame, predict_cases, score, selective_lcc, summary_row)
 
 
 def _vol(shape=(6, 16, 16)):
@@ -179,3 +179,58 @@ def test_parallel_scoring_matches_serial():
     for key in ('per_case_dice', 'per_case_hd'):
         np.testing.assert_array_equal(a[key], b[key])
     assert a['dice'] == b['dice'] and a['hd95_std'] == b['hd95_std'] and a['case_ids'] == b['case_ids']
+
+
+def _acdc_like(seed=5):
+    """Two (4, 16, 16) cases with labels 0-3; class 1 absent from both P and G in case B."""
+    rng = np.random.default_rng(seed)
+    P, G = {}, {}
+    for cid, classes in (('A', (1, 2, 3)), ('B', (2, 3))):
+        g, p = _vol((4, 16, 16)), _vol((4, 16, 16))
+        for c in classes:
+            z, y, x = rng.integers(0, 2), rng.integers(0, 8), rng.integers(0, 8)
+            g[z:z + 2, y:y + 5, x:x + 5] = c
+            p[z:z + 2, y + 1:y + 6, x:x + 5] = c
+        P[cid], G[cid] = p, g
+    return P, G
+
+
+def test_score_custom_classes_matches_manual():
+    P, G = _acdc_like()
+    res = score(P, G, classes=ACDC_CLASSES)
+    assert res['per_case_dice'].shape == (2, 3) and res['per_case_hd'].shape == (2, 3)
+    assert res['organ_dice'].shape == (3,)
+    assert np.isnan(res['per_case_dice'][1, 0]) and np.isnan(res['per_case_hd'][1, 0])
+    manual = np.full((2, 3), np.nan)
+    for i, cid in enumerate(('A', 'B')):
+        for j, c in enumerate(ACDC_CLASSES):
+            pm, gm = P[cid] == c, G[cid] == c
+            if pm.any() and gm.any():
+                manual[i, j] = dc(pm, gm) * 100.0
+    np.testing.assert_allclose(res['per_case_dice'], manual, equal_nan=True)
+    assert res['dice'] == pytest.approx(np.nanmean(manual))
+    assert res['n_valid_dice'] == 5
+
+
+def test_summary_row_custom_names():
+    P, G = _acdc_like()
+    res = score(P, G, classes=ACDC_CLASSES)
+    row = summary_row(res, names=ACDC_NAMES, run='acdc')
+    assert row['run'] == 'acdc'
+    for n in ACDC_NAMES:
+        assert f'{n}_Dice' in row and f'{n}_HD95_vox' in row
+    assert 'Aorta_Dice' not in row
+    frame = per_case_frame(res, names=ACDC_NAMES)
+    assert 'LV_Dice' in frame.columns and 'Aorta_Dice' not in frame.columns
+    assert len(frame) == 2
+
+
+def test_parallel_custom_classes_matches_serial():
+    P, G = _acdc_like()
+    P.update({'C': P['A'][::-1].copy(), 'D': P['B'][::-1].copy()})
+    G.update({'C': G['A'][::-1].copy(), 'D': G['B'][::-1].copy()})
+    a = score(P, G, classes=ACDC_CLASSES)
+    b = score(P, G, workers=2, classes=ACDC_CLASSES)
+    for key in ('per_case_dice', 'per_case_hd'):
+        np.testing.assert_array_equal(a[key], b[key])
+    assert a['dice'] == b['dice'] and a['case_ids'] == b['case_ids']

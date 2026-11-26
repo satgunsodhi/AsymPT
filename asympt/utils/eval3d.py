@@ -26,6 +26,7 @@ Protocol
 """
 
 import contextlib
+import functools
 import warnings
 from collections import defaultdict
 from typing import Callable, Dict, Iterable, Optional, Sequence, Tuple
@@ -40,6 +41,8 @@ ORGAN_NAMES: Tuple[str, ...] = (
     'Aorta', 'Gallbladder', 'Left Kidney', 'Right Kidney',
     'Liver', 'Pancreas', 'Spleen', 'Stomach',
 )
+ACDC_CLASSES: Tuple[int, ...] = (1, 2, 3)
+ACDC_NAMES: Tuple[str, ...] = ('RV', 'Myo', 'LV')
 # Organs that receive LCC in the "selective" variant (gallbladder=2 and
 # pancreas=6 are left untouched).
 SELECTIVE_LCC_ORGANS: Tuple[int, ...] = (1, 3, 4, 5, 7, 8)
@@ -162,46 +165,50 @@ def _case_organ_metrics(pm: np.ndarray, gm: np.ndarray) -> Tuple[float, float]:
     return float(dc(pm, gm)), float(hd95(pm, gm))
 
 
-def _case_metrics(pv: np.ndarray, gv: np.ndarray):
-    """(Dice, HD95) for organs 1..8 of one case (module level so worker processes can import it)."""
-    return [_case_organ_metrics(pv == c, gv == c) for c in ORGANS]
+def _case_metrics(pv: np.ndarray, gv: np.ndarray, classes: Sequence[int] = ORGANS):
+    """(Dice, HD95) per class of one case (module level so worker processes can import it)."""
+    return [_case_organ_metrics(pv == c, gv == c) for c in classes]
 
 
-def _map_cases(pvs, gvs, workers: int):
+def _map_cases(pvs, gvs, workers: int, classes: Sequence[int] = ORGANS):
     """_case_metrics over cases, in order; `workers` > 1 runs the cases in separate processes.
 
     Each value is computed by the same code either way, so the result does not depend on
     `workers` (only the wall time does: medpy's HD95 is single-threaded and CPU-bound)."""
     if workers <= 1 or len(pvs) <= 1:
-        return [_case_metrics(pv, gv) for pv, gv in zip(pvs, gvs)]
+        return [_case_metrics(pv, gv, classes) for pv, gv in zip(pvs, gvs)]
     import multiprocessing as mp
     from concurrent.futures import ProcessPoolExecutor
     # forkserver / spawn: never fork a parent that holds CUDA or OpenMP state
     ctx = mp.get_context('forkserver' if 'forkserver' in mp.get_all_start_methods() else 'spawn')
     with ProcessPoolExecutor(max_workers=min(workers, len(pvs)), mp_context=ctx) as ex:
-        return list(ex.map(_case_metrics, pvs, gvs))
+        return list(ex.map(functools.partial(_case_metrics, classes=tuple(classes)), pvs, gvs))
 
 
 def score(P: Dict[str, np.ndarray], G: Dict[str, np.ndarray],
-          post: Optional[Callable[[np.ndarray], np.ndarray]] = None, workers: int = 1) -> Dict:
-    """Per-case 3D Dice / HD95 (vox) over organs 1..8 (see module docstring).
+          post: Optional[Callable[[np.ndarray], np.ndarray]] = None, workers: int = 1,
+          classes: Sequence[int] = ORGANS) -> Dict:
+    """Per-case 3D Dice / HD95 (vox) over `classes` (default organs 1..8; see module docstring).
 
     Args:
         P, G: case_id -> (Z, H, W) label volumes (same keys, same shapes).
         post: optional callable applied to each prediction volume.
         workers: processes used for the per-case metrics (1 = in this process).
             Only the speed changes; the numbers are identical.
+        classes: label values scored, in column order (default Synapse organs 1..8;
+            ACDC_CLASSES = (1, 2, 3) for RV / Myo / LV).
 
     Returns dict with:
         dice, dice_std, hd95, hd95_std     headline (Dice in %, HD95 in vox)
-        organ_dice (8,), organ_hd (8,)     per-organ nanmean over cases
-        per_case_dice, per_case_hd         (n_cases, 8) arrays (Dice in %)
+        organ_dice (C,), organ_hd (C,)     per-class nanmean over cases (C = len(classes))
+        per_case_dice, per_case_hd         (n_cases, C) arrays (Dice in %)
         case_ids                           row order of the per-case arrays
         dice_organ_mean, hd95_organ_mean   mean of organ means (diagnostic only)
-        n_valid_dice, n_valid_hd           number of valid case-organ values
+        n_valid_dice, n_valid_hd           number of valid case-class values
     """
     if sorted(P) != sorted(G):
         raise ValueError(f'P/G case mismatch: {sorted(P)} vs {sorted(G)}')
+    classes = tuple(classes)
     case_ids = sorted(P)
     pvs, gvs = [], []
     for cid in case_ids:
@@ -210,7 +217,7 @@ def score(P: Dict[str, np.ndarray], G: Dict[str, np.ndarray],
             raise ValueError(f'{cid}: shape mismatch {pv.shape} vs {gv.shape}')
         pvs.append(post(pv) if post is not None else pv)
         gvs.append(gv)
-    metrics = np.array(_map_cases(pvs, gvs, workers), dtype=float).reshape(len(case_ids), len(ORGANS), 2)
+    metrics = np.array(_map_cases(pvs, gvs, workers, classes), dtype=float).reshape(len(case_ids), len(classes), 2)
     D, H = metrics[:, :, 0].copy(), metrics[:, :, 1].copy()
     D *= 100.0
 
@@ -250,8 +257,11 @@ def _quiet_nanmean():
 # ─────────────────────────────────────────────────────────────────────────────
 # Table helpers (keep column names identical across every CSV)
 # ─────────────────────────────────────────────────────────────────────────────
-def summary_row(res: Dict, **labels) -> Dict:
-    """Flat row: labels + Dice/Dice_std/HD95/HD95_std + 8 organ Dice + 8 organ HD95."""
+def summary_row(res: Dict, *, names: Sequence[str] = ORGAN_NAMES, **labels) -> Dict:
+    """Flat row: labels + Dice/Dice_std/HD95/HD95_std + per-class Dice + per-class HD95.
+
+    `names` (keyword-only, so it cannot collide with a label) names the score()
+    columns in order: ORGAN_NAMES for Synapse, ACDC_NAMES for ACDC."""
     row = dict(labels)
     row.update({
         'Dice': round(res['dice'], 2),
@@ -259,22 +269,22 @@ def summary_row(res: Dict, **labels) -> Dict:
         'HD95_vox': round(res['hd95'], 2),
         'HD95_std_vox': round(res['hd95_std'], 2),
     })
-    for name, v in zip(ORGAN_NAMES, res['organ_dice']):
+    for name, v in zip(names, res['organ_dice']):
         row[f'{name}_Dice'] = round(float(v), 2)
-    for name, v in zip(ORGAN_NAMES, res['organ_hd']):
+    for name, v in zip(names, res['organ_hd']):
         row[f'{name}_HD95_vox'] = round(float(v), 2)
     return row
 
 
-def per_case_frame(res: Dict):
-    """(n_cases x 8) Dice and HD95 (vox) per case as a DataFrame."""
+def per_case_frame(res: Dict, names: Sequence[str] = ORGAN_NAMES):
+    """(n_cases x C) Dice and HD95 (vox) per case as a DataFrame; `names` as in summary_row."""
     import pandas as pd
     rows = []
     for i, cid in enumerate(res['case_ids']):
         r = {'Case': cid}
-        for j, name in enumerate(ORGAN_NAMES):
+        for j, name in enumerate(names):
             r[f'{name}_Dice'] = round(float(res['per_case_dice'][i, j]), 2)
-        for j, name in enumerate(ORGAN_NAMES):
+        for j, name in enumerate(names):
             r[f'{name}_HD95_vox'] = round(float(res['per_case_hd'][i, j]), 2)
         with _quiet_nanmean():
             r['Mean_Dice'] = round(float(np.nanmean(res['per_case_dice'][i])), 2)
