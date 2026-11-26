@@ -51,8 +51,12 @@ from typing import Dict, Optional, Tuple, List
 
 from .encoder import EfficientNetEncoder, EncoderWithProjection
 from .parallel_hybrid_block import ParallelHybridBlock
-from .dual_swin_block import DualSwinBlock, GlobalContextInjector
+from .dual_swin_block import DualSwinBlock, ConvBottleneck, GlobalContextInjector
 from .decoder import AFNetDecoder
+
+# Constructor arguments that change the architecture; recorded in checkpoints so
+# a variant can be rebuilt (see asympt.utils.eval3d.model_kwargs_from_checkpoint).
+ABLATION_KEYS = ('skip_112_source', 'attn_28', 'attn_14', 'fusion', 'use_gcv')
 
 
 class AsymPT(nn.Module):
@@ -83,6 +87,12 @@ class AsymPT(nn.Module):
         fusion: How the two 28×28 branches are fused: 'gate' (default, gated
             fusion) or 'concat' (plain concatenation + 1×1 conv, no gate).
             'concat' requires attn_28=True.
+        attn_14: If False (ablation), the 14×14 bottleneck is a ConvBottleneck
+            (residual 3×3 convolutions, similar size) instead of the Swin
+            Transformer. It is still stored as ``swin_bottleneck``.
+        use_gcv: If False (ablation), the Global Context Vector is dropped from
+            both uses: no injector on the bottleneck and no GCV gating in the
+            decoder.
     """
     
     def __init__(
@@ -99,7 +109,9 @@ class AsymPT(nn.Module):
         swin_num_blocks: int = 6,
         skip_112_source: str = 'f1_upsample',
         attn_28: bool = True,
-        fusion: str = 'gate'
+        fusion: str = 'gate',
+        attn_14: bool = True,
+        use_gcv: bool = True
     ):
         super().__init__()
         
@@ -114,6 +126,8 @@ class AsymPT(nn.Module):
             raise ValueError("fusion='concat' needs attn_28=True: with no Transformer branch there is nothing to fuse")
         self.attn_28 = attn_28
         self.fusion = fusion
+        self.attn_14 = bool(attn_14)
+        self.use_gcv = bool(use_gcv)
         self.num_classes = num_classes
         self.use_deep_supervision = use_deep_supervision
         self.img_size = img_size
@@ -216,23 +230,29 @@ class AsymPT(nn.Module):
         # ========================================
         # Pure Transformer for maximum global reasoning
         bottleneck_res = img_size // 16  # 224->14, 384->24
-        self.swin_bottleneck = DualSwinBlock(
-            dim=bottleneck_channels,
-            input_resolution=(bottleneck_res, bottleneck_res),
-            num_heads=8,
-            window_size=7,
-            num_blocks=swin_num_blocks,
-            output_gcv=True,
-            drop_path=0.15  # Increased from 0.1 for regularization
-        )
-        
+        if self.attn_14:
+            self.swin_bottleneck = DualSwinBlock(
+                dim=bottleneck_channels,
+                input_resolution=(bottleneck_res, bottleneck_res),
+                num_heads=8,
+                window_size=7,
+                num_blocks=swin_num_blocks,
+                output_gcv=self.use_gcv,
+                drop_path=0.15  # Increased from 0.1 for regularization
+            )
+        else:
+            self.swin_bottleneck = ConvBottleneck(
+                bottleneck_channels, 4, output_gcv=self.use_gcv
+            )
+
         # Global context injection for decoder guidance
-        self.gcv_injector = GlobalContextInjector(
-            feature_dim=bottleneck_channels,
-            gcv_dim=bottleneck_channels,
-            method='scale'
-        )
-        
+        if self.use_gcv:
+            self.gcv_injector = GlobalContextInjector(
+                feature_dim=bottleneck_channels,
+                gcv_dim=bottleneck_channels,
+                method='scale'
+            )
+
         # ========================================
         # Stage 4: U-Net Decoder
         # ========================================
@@ -243,7 +263,7 @@ class AsymPT(nn.Module):
             decoder_channels=decoder_channels,
             num_classes=num_classes,
             use_attention=True,
-            gcv_dim=bottleneck_channels,
+            gcv_dim=bottleneck_channels if self.use_gcv else None,
             skip_112_channels=32  # NEW: skip at 112×112 from upsampled F1
         )
         
@@ -304,7 +324,10 @@ class AsymPT(nn.Module):
         hybrid_out, cnn_feat, trans_feat = self.hybrid_block(f2)
         hybrid_out = self.dropout(hybrid_out)
         bottleneck_out, gcv = self.swin_bottleneck(f3)
-        bottleneck_enhanced = self.gcv_injector(bottleneck_out, gcv)
+        if self.use_gcv:
+            bottleneck_enhanced = self.gcv_injector(bottleneck_out, gcv)
+        else:
+            bottleneck_enhanced = bottleneck_out
         bottleneck_enhanced = self.dropout(bottleneck_enhanced)
         
         # Create 112×112 skip

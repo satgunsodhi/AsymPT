@@ -22,6 +22,18 @@ def _count(module) -> int:
 
 
 @torch.no_grad()
+def profile_totals(model, x: torch.Tensor) -> Dict[str, float]:
+    """Total parameters and forward FLOPs of the whole model on input x.
+
+    Unlike profile_table_iv this does not touch individual stages, so it works
+    for every ablation variant (conv bottleneck, no GCV, no 28x28 attention).
+    """
+    m = model.eval()
+    _, flops = _flops(m, x)
+    return {'params': _count(m), 'flops': flops}
+
+
+@torch.no_grad()
 def profile_table_iv(model, x: torch.Tensor) -> Tuple['object', Dict[str, float]]:
     """Profile an AsymPT model (eval mode, no deep supervision) on input x.
 

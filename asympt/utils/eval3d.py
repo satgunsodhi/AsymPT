@@ -314,7 +314,9 @@ def load_ema_checkpoint(model: torch.nn.Module, ckpt_path, device='cpu') -> Dict
 
 def model_kwargs_from_checkpoint(checkpoint: Dict) -> Dict:
     """AsymPT constructor arguments recorded in a checkpoint ('args' from
-    train.py, 'config' from train_scratch / finetune); defaults otherwise."""
+    train.py, 'config' from train_scratch / finetune); defaults otherwise.
+    Ablation flags (asympt.models.ABLATION_KEYS) are copied when present, so a
+    variant is rebuilt as itself; checkpoints without them rebuild v4."""
     cfg = dict(checkpoint.get('config') or {})
     cfg.update(checkpoint.get('args') or {})
     kw = {'num_classes': cfg.get('num_classes', 9),
@@ -323,6 +325,11 @@ def model_kwargs_from_checkpoint(checkpoint: Dict) -> Dict:
     for key in ('hybrid_out_channels', 'bottleneck_channels', 'decoder_channels', 'dropout_rate'):
         if key in cfg:
             kw[key] = list(cfg[key]) if key == 'decoder_channels' else cfg[key]
+    # Architecture ablation flags: absent in older checkpoints (those are v4).
+    from asympt.models.asympt import ABLATION_KEYS  # local import: keeps eval3d import light
+    for key in ABLATION_KEYS:
+        if key in cfg:
+            kw[key] = cfg[key]
     return kw
 
 

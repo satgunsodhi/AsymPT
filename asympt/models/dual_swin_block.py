@@ -139,6 +139,56 @@ class DualSwinBlock(nn.Module):
         return features, gcv
 
 
+class ConvBottleneck(nn.Module):
+    """
+    Convolutional replacement for DualSwinBlock (ablation: no attention at 14x14).
+
+    Same interface as DualSwinBlock and about the same size as the model's
+    default 6-block Swin bottleneck (4.79 M vs 4.81 M parameters at dim 256). Each block is a residual pair of 3x3 convolutions (no bias):
+    ``x -> SiLU(x + SiLU(BN(conv(SiLU(BN(conv(x)))))))``.
+
+    Args:
+        dim: Feature dimension
+        num_blocks: Number of residual blocks
+        output_gcv: Whether to output the Global Context Vector (same head as
+            DualSwinBlock: global average pool, Linear, LayerNorm, GELU)
+
+    forward returns (features [B, C, H, W], gcv [B, C] or None).
+    """
+
+    def __init__(self, dim: int = 256, num_blocks: int = 4, output_gcv: bool = True):
+        super().__init__()
+        self.dim = dim
+        self.output_gcv = output_gcv
+        self.blocks = nn.ModuleList([
+            nn.Sequential(
+                nn.Conv2d(dim, dim, kernel_size=3, padding=1, bias=False),
+                nn.BatchNorm2d(dim),
+                nn.SiLU(inplace=True),
+                nn.Conv2d(dim, dim, kernel_size=3, padding=1, bias=False),
+                nn.BatchNorm2d(dim),
+                nn.SiLU(inplace=True),
+            )
+            for _ in range(num_blocks)
+        ])
+        self.act = nn.SiLU()
+        if output_gcv:
+            self.gcv_pool = nn.AdaptiveAvgPool2d(1)
+            self.gcv_proj = nn.Sequential(
+                nn.Linear(dim, dim),
+                nn.LayerNorm(dim),
+                nn.GELU()
+            )
+
+    def forward(self, x: torch.Tensor) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
+        for block in self.blocks:
+            x = self.act(x + block(x))
+        gcv = None
+        if self.output_gcv:
+            gcv = self.gcv_proj(self.gcv_pool(x).flatten(1))
+        return x, gcv
+
+
 class GlobalContextInjector(nn.Module):
     """
     Injects Global Context Vector into decoder features.
