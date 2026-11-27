@@ -56,7 +56,7 @@ from .decoder import AFNetDecoder
 
 # Constructor arguments that change the architecture; recorded in checkpoints so
 # a variant can be rebuilt (see asympt.utils.eval3d.model_kwargs_from_checkpoint).
-ABLATION_KEYS = ('skip_112_source', 'attn_28', 'attn_14', 'fusion', 'use_gcv')
+ABLATION_KEYS = ('skip_112_source', 'attn_28', 'attn_14', 'fusion', 'use_gcv', 'encoder_name')
 
 
 class AsymPT(nn.Module):
@@ -111,7 +111,8 @@ class AsymPT(nn.Module):
         attn_28: bool = True,
         fusion: str = 'gate',
         attn_14: bool = True,
-        use_gcv: bool = True
+        use_gcv: bool = True,
+        encoder_name: str = 'efficientnet_b3'
     ):
         super().__init__()
         
@@ -139,10 +140,12 @@ class AsymPT(nn.Module):
         # ========================================
         # Stage 1: EfficientNet-B3 Encoder
         # ========================================
-        if skip_112_source == 'stem':
-            self.encoder = EfficientNetEncoder(pretrained=pretrained, out_indices=(0, 1, 2, 3, 4))
-        else:
-            self.encoder = EfficientNetEncoder(pretrained=pretrained)
+        self.encoder_name = encoder_name
+        self.encoder = EfficientNetEncoder(
+            pretrained=pretrained,
+            model_name=encoder_name,
+            stem=(skip_112_source == 'stem'),
+        )
         
         # Get actual encoder output channels
         enc_ch = self.encoder.get_output_channels()

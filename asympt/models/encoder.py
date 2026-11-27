@@ -12,6 +12,7 @@ Feature Pyramid (named by timm stage index; default out_indices=(1, 2, 3, 4)):
 - F4: 7×7×384 (global context only) - AUXILIARY
 """
 
+import math
 import torch
 import torch.nn as nn
 import timm
@@ -19,9 +20,23 @@ from typing import Dict, List, Tuple, Optional
 from collections import OrderedDict
 
 
+# Selectable backbones (name -> timm model id)
+ENCODERS = {
+    'efficientnet_b3': 'efficientnet_b3',
+    'convnext_tiny': 'convnext_tiny.fb_in22k_ft_in1k',
+}
+# timm stage indices of the stride 4/8/16/32 features, and of the stride-2 stem
+# (None when the backbone has no stride-2 feature map).
+_DEFAULT_OUT_INDICES = {'efficientnet_b3': (1, 2, 3, 4), 'convnext_tiny': (0, 1, 2, 3)}
+_STEM_INDEX = {'efficientnet_b3': 0, 'convnext_tiny': None}
+
+
 class EfficientNetEncoder(nn.Module):
     """
-    EfficientNet-B3 based encoder for AsymPT.
+    Multi-scale encoder for AsymPT (EfficientNet-B3 by default, ConvNeXt-Tiny optional).
+
+    Features are named by stride, 'f{log2(stride) - 1}': f0 = stride 2, f1 = 4,
+    f2 = 8, f3 = 16, f4 = 32. For EfficientNet-B3 this equals the timm stage index.
     
     Architecture stages:
     - Stage 0-1: 224→56, Pure CNN (high resolution)
@@ -34,37 +49,51 @@ class EfficientNetEncoder(nn.Module):
     Args:
         pretrained: Use ImageNet pretrained weights
         freeze_stages: Number of stages to freeze (0-4)
-        out_indices: Which timm stages to output features from. Features are
-            named by stage index ('f{idx}'), so (1, 2, 3, 4) gives f1..f4 and
-            (0, 1, 2, 3, 4) additionally gives the 112×112 stem map 'f0'.
+        out_indices: Which timm stages to output features from. None means the
+            stages at strides 4, 8, 16, 32 (EfficientNet (1, 2, 3, 4), ConvNeXt
+            (0, 1, 2, 3)); an explicit tuple is used as given.
+        model_name: Key of ENCODERS.
+        stem: Also return the stride-2 map 'f0'; ValueError if the backbone has none.
     """
     
     def __init__(
         self,
         pretrained: bool = True,
         freeze_stages: int = 0,
-        out_indices: Tuple[int, ...] = (1, 2, 3, 4)
+        out_indices: Optional[Tuple[int, ...]] = None,
+        model_name: str = 'efficientnet_b3',
+        stem: bool = False
     ):
         super().__init__()
         
-        self.out_indices = out_indices
+        if model_name not in ENCODERS:
+            raise ValueError(
+                f"encoder_name must be one of {sorted(ENCODERS)}, got {model_name!r}"
+            )
+        if out_indices is None:
+            out_indices = _DEFAULT_OUT_INDICES[model_name]
+            if stem:
+                if _STEM_INDEX[model_name] is None:
+                    raise ValueError(
+                        f"{model_name} has no stride-2 feature map, so a stem skip is unavailable"
+                    )
+                out_indices = (_STEM_INDEX[model_name],) + tuple(out_indices)
+        self.out_indices = tuple(out_indices)
+        self.model_name = model_name
         
-        # Load EfficientNet-B3 with features_only mode
         self.backbone = timm.create_model(
-            'efficientnet_b3',
+            ENCODERS[model_name],
             pretrained=pretrained,
             features_only=True,
-            out_indices=out_indices
+            out_indices=self.out_indices
         )
         
-        # Get feature info for channel dimensions
+        # Name each feature by its stride (never by list position)
         self.feature_info = self.backbone.feature_info
-        # Map output indices to actual channel counts
-        # Keyed by timm stage index: out_indices=(1,2,3,4) gives f1..f4
-        self.out_channels = {
-            idx: self.feature_info[idx]['num_chs']
-            for idx in out_indices
-        }
+        reductions = self.feature_info.reduction()
+        channels = self.feature_info.channels()
+        self.feature_names = [f'f{int(math.log2(r)) - 1}' for r in reductions]
+        self.out_channels = dict(zip(self.feature_names, channels))
         
         # Freeze early stages if specified
         if freeze_stages > 0:
@@ -99,16 +128,14 @@ class EfficientNetEncoder(nn.Module):
         
         # Create named dictionary
         feature_dict = {}
-        for idx, feat in zip(self.out_indices, features):
-            feature_dict[f'f{idx}'] = feat
+        for name, feat in zip(self.feature_names, features):
+            feature_dict[name] = feat
         
         return feature_dict
     
     def get_output_channels(self) -> Dict[str, int]:
         """Get output channel dimensions for each feature level."""
-        return {
-            f'f{idx}': ch for idx, ch in self.out_channels.items()
-        }
+        return dict(self.out_channels)
 
 
 class EncoderWithProjection(nn.Module):

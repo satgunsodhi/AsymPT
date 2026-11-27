@@ -163,7 +163,7 @@ def test_new_flags_default_on():
 
 def test_ablation_keys_exported():
     from asympt.models import ABLATION_KEYS
-    assert ABLATION_KEYS == ('skip_112_source', 'attn_28', 'attn_14', 'fusion', 'use_gcv')
+    assert ABLATION_KEYS == ('skip_112_source', 'attn_28', 'attn_14', 'fusion', 'use_gcv', 'encoder_name')
 
 
 def test_old_checkpoint_config_loads_strict():
@@ -172,7 +172,7 @@ def test_old_checkpoint_config_loads_strict():
     src = AsymPT(pretrained=False, use_deep_supervision=False)
     meta = {'config': {'img_size': 224, 'swin_num_blocks': 6}}
     kw = model_kwargs_from_checkpoint(meta)
-    assert not set(kw) & {'skip_112_source', 'attn_28', 'attn_14', 'fusion', 'use_gcv'}
+    assert not set(kw) & {'skip_112_source', 'attn_28', 'attn_14', 'fusion', 'use_gcv', 'encoder_name'}
     rebuilt = AsymPT(pretrained=False, **kw)
     rebuilt.load_state_dict(src.state_dict(), strict=True)
 
@@ -181,6 +181,7 @@ def test_old_checkpoint_config_loads_strict():
     {'attn_14': False},
     {'skip_112_source': 'stem'},
     {'use_gcv': False},
+    {'encoder_name': 'convnext_tiny'},
 ])
 def test_variant_round_trips_through_checkpoint_config(flags):
     from asympt.utils.eval3d import model_kwargs_from_checkpoint
@@ -202,3 +203,27 @@ def test_profile_totals_matches_param_count():
     tot = profile_totals(m, torch.randn(1, 3, 224, 224))
     assert tot['params'] == _n_params(m)
     assert tot['flops'] > 0
+
+
+def test_convnext_features_named_by_stride():
+    m = AsymPT(pretrained=False, use_deep_supervision=False, encoder_name='convnext_tiny').eval()
+    assert m.encoder.get_output_channels() == {'f1': 96, 'f2': 192, 'f3': 384, 'f4': 768}
+    with torch.no_grad():
+        out = m(torch.randn(1, 3, 224, 224))['seg']
+    assert out.shape == (1, 9, 224, 224)
+
+
+def test_convnext_has_no_stem_skip():
+    with pytest.raises(ValueError, match='stride-2'):
+        AsymPT(pretrained=False, encoder_name='convnext_tiny', skip_112_source='stem')
+
+
+def test_unknown_encoder_raises():
+    with pytest.raises(ValueError, match='encoder_name'):
+        AsymPT(pretrained=False, encoder_name='resnet50')
+
+
+def test_convnext_param_count():
+    m = AsymPT(pretrained=False, use_deep_supervision=False, encoder_name='convnext_tiny')
+    n = _n_params(m)
+    assert 35_000_000 < n < 42_000_000   # ~20.13M - EfficientNet-B3 features + ConvNeXt-T 27.8M
