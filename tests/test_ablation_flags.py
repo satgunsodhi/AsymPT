@@ -227,3 +227,9 @@ def test_convnext_param_count():
     m = AsymPT(pretrained=False, use_deep_supervision=False, encoder_name='convnext_tiny')
     n = _n_params(m)
     assert 35_000_000 < n < 42_000_000   # ~20.13M - EfficientNet-B3 features + ConvNeXt-T 27.8M
+
+
+def test_stem_with_explicit_out_indices_raises():
+    from asympt.models.encoder import EfficientNetEncoder
+    with pytest.raises(ValueError, match='out_indices'):
+        EfficientNetEncoder(pretrained=False, out_indices=(1, 2, 3, 4), stem=True)

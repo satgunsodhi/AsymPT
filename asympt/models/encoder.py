@@ -1,15 +1,17 @@
 """
-AsymPT: EfficientNet-B3 Encoder with Feature Pyramid
+AsymPT: multi-scale CNN encoder (EfficientNet-B3 by default, ConvNeXt-Tiny optional)
 
-Extracts multi-scale features from input images using EfficientNet-B3.
-Outputs feature pyramid at multiple resolutions for the hybrid processing stages.
+Extracts multi-scale features with a timm backbone (`encoder_name`, see ENCODERS) and
+names each feature by its stride, never by timm stage index or list position:
+'f{log2(stride) - 1}'. Both encoders give the same grid at 224² input:
 
-Feature Pyramid (named by timm stage index; default out_indices=(1, 2, 3, 4)):
-- F0: 112×112×24 (stem; only returned when out_indices includes 0)
-- F1: 56×56×32 (high-resolution details)
-- F2: 28×28×48 (mid-level features) - PRIMARY HYBRID PATHWAY
-- F3: 14×14×136 (semantic features) - TRANSFORMER BOTTLENECK
-- F4: 7×7×384 (global context only) - AUXILIARY
+| name | stride | grid    | EfficientNet-B3 (stage, ch) | ConvNeXt-Tiny (stage, ch) |
+|------|--------|---------|-----------------------------|---------------------------|
+| f0   | 2      | 112×112 | 0, 24 (only with stem=True) | none (no stride-2 map)    |
+| f1   | 4      | 56×56   | 1, 32                       | 0, 96                     |
+| f2   | 8      | 28×28   | 2, 48 (hybrid pathway)      | 1, 192                    |
+| f3   | 16     | 14×14   | 3, 136 (Swin bottleneck)    | 2, 384                    |
+| f4   | 32     | 7×7     | 4, 384 (global context)     | 3, 768                    |
 """
 
 import math
@@ -53,7 +55,8 @@ class EfficientNetEncoder(nn.Module):
             stages at strides 4, 8, 16, 32 (EfficientNet (1, 2, 3, 4), ConvNeXt
             (0, 1, 2, 3)); an explicit tuple is used as given.
         model_name: Key of ENCODERS.
-        stem: Also return the stride-2 map 'f0'; ValueError if the backbone has none.
+        stem: Also return the stride-2 map 'f0'; ValueError if the backbone has none,
+            or if out_indices is also given.
     """
     
     def __init__(
@@ -70,6 +73,8 @@ class EfficientNetEncoder(nn.Module):
             raise ValueError(
                 f"encoder_name must be one of {sorted(ENCODERS)}, got {model_name!r}"
             )
+        if stem and out_indices is not None:
+            raise ValueError("stem=True picks the out_indices itself; do not also pass out_indices")
         if out_indices is None:
             out_indices = _DEFAULT_OUT_INDICES[model_name]
             if stem:
@@ -112,17 +117,18 @@ class EfficientNetEncoder(nn.Module):
     def forward(self, x: torch.Tensor) -> Dict[str, torch.Tensor]:
         """
         Extract multi-scale features.
-        
+
         Args:
             x: Input image [B, 3, 224, 224]
-            
+
         Returns:
-            Dictionary of features at each scale, named by stage index:
-            - 'f0': [B, 24, 112, 112] - Stem (only if 0 is in out_indices)
-            - 'f1': [B, 32, 56, 56] - High-res details
-            - 'f2': [B, 48, 28, 28] - Mid-level (hybrid pathway)
-            - 'f3': [B, 136, 14, 14] - Semantic (transformer bottleneck)
-            - 'f4': [B, 384, 7, 7] - Global context (auxiliary)
+            Dictionary of features named by stride ('f{log2(stride) - 1}'), e.g. at 224²
+            input for EfficientNet-B3 / ConvNeXt-Tiny:
+            - 'f0': [B, 24, 112, 112] - stride 2 (EfficientNet-B3 with stem=True only)
+            - 'f1': [B, 32 / 96, 56, 56] - stride 4
+            - 'f2': [B, 48 / 192, 28, 28] - stride 8 (hybrid pathway)
+            - 'f3': [B, 136 / 384, 14, 14] - stride 16 (transformer bottleneck)
+            - 'f4': [B, 384 / 768, 7, 7] - stride 32 (global context)
         """
         features = self.backbone(x)
         

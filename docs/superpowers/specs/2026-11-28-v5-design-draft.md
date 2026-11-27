@@ -35,7 +35,7 @@ attention only at 28² and 14².
 
 Same rule as the upright decision:
 
-- D1: train `dev15_convnext` on the 15 development scans; compare its mean held-out Dice over epochs 135/140/145/150 with
+- D1: train `dev3s_convnext` on the 15 development scans; compare its mean held-out Dice over epochs 135/140/145/150 with
   v4's upright development model (85.26). Promote if the gain is at least +0.5.
 - D2: same comparison against whichever model won D1 (85.26 or the D1 value). Promote if at least +0.5.
 - Then train `final18_v5` on all 18 scans with the promoted changes, report its last epoch, score it once on test.
@@ -46,8 +46,8 @@ Same rule as the upright decision:
 
 | Stage | Estimate |
 |---|---|
-| `dev15_convnext` (150 epochs) | ~4.5 h (encoder is heavier; measured on the first epochs) |
-| `dev15_gbsample` | ~3.5–4.5 h, depending on the D1 result |
+| `dev3s_convnext` (150 epochs) | ~4.5 h (encoder is heavier; measured on the first epochs) |
+| `dev3s_gbsample` | ~3.5–4.5 h, depending on the D1 result |
 | `final18_v5` | ~5–6 h |
 | Test scoring (CPU) | ~1 h |
 
