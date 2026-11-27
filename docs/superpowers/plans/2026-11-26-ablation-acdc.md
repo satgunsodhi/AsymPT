@@ -216,6 +216,8 @@ Notebook sections:
 
 ### Task 8: Push, pin, smoke run, hand-off
 
-- [ ] **Step 1:** Ask the user before pushing; the repo is public. On approval, run `git push origin main` and set `ASYMPT_COMMIT` in the notebook to the pushed package commit. Commit that as `chore(notebook): pin asympt commit`, then push.
-- [ ] **Step 2:** The user runs the notebook on Kaggle (T4) with `SMOKE = True`. Expected: every stage, including C1, finishes 2 epochs, and scoring runs end to end into `smoke/`. v4 is scored on all 12 test volumes and the v4 re-score assert (82.31) passes. To save billed GPU time, each ablation (A1–A6) is predicted and scored on only 2 test volumes and ACDC on 2 test volumes, so the n = 12 and 40-volume asserts are skipped in SMOKE only; every rebuild, predict, score and CSV path still runs. Afterwards, the user deletes the `smoke` subfolder from the Drive folder.
-- [ ] **Step 3:** The user sets `SMOKE = False` and starts the real runs: Kaggle runs H1 and A6 first, and Colab accounts take stages through `RUN_ONLY`. Update memory with the stage-to-session map as runs finish.
+- [x] **Step 1:** Ask the user before pushing; the repo is public. On approval, run `git push origin main` and set `ASYMPT_COMMIT` in the notebook to the pushed package commit. Commit that as `chore(notebook): pin asympt commit`, then push.
+- [x] **Step 2:** The user runs the notebook on Kaggle (T4) with `SMOKE = True`. Expected: every stage, including C1, finishes 2 epochs, and scoring runs end to end into `smoke/`. v4 is scored on all 12 test volumes and the v4 re-score assert (82.31) passes. To save billed GPU time, each ablation (A1–A6) is predicted and scored on only 2 test volumes and ACDC on 2 test volumes, so the n = 12 and 40-volume asserts are skipped in SMOKE only; every rebuild, predict, score and CSV path still runs. Afterwards, the user deletes the `smoke` subfolder from the Drive folder.
+- [x] **Step 3:** The user sets `SMOKE = False` and starts the real runs: Kaggle runs H1 and A6 first, and Colab accounts take stages through `RUN_ONLY`. Update memory with the stage-to-session map as runs finish.
+
+**Run status (2026-11-27).** Steps 1–2 are done: `ASYMPT_COMMIT` is pinned to 4331596 and the SMOKE run passed end to end (v4 re-score 82.31 native / 83.06 at 224). Step 3 is in progress; the run log is in the spec, under "Run log".

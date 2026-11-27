@@ -1,6 +1,6 @@
 # AsymPT ablations, real 112² skip and ACDC — design
 
-Date: 2026-11-26. Status: draft for approval.
+Date: 2026-11-26. Status: approved and implemented. Runs are in progress (see "Run log" at the end).
 
 ## Why
 
@@ -152,3 +152,30 @@ For the write-up after the runs (no paper edits in this work):
   slices), so it is not comparable with HD95 in mm from other papers. Compare methods on Dice, and label HD95 as
   voxels if it is shown at all.
 - **ACDC intensity** is per-slice z-scored (the Synapse pipeline's `_prep`), applied to the provided [−1, 1] images.
+
+## Run log
+
+Every stage runs from `AsymPT_Ablation_ACDC.ipynb`, pinned to package commit 4331596, with state kept in the Drive folder
+`Ablation_ACDC_150ep`. Start each session from the Kaggle or Colab UI: a session started from the CLI cannot read the
+notebook secrets and fails when it authenticates to Drive.
+
+- **2026-11-27, SMOKE:** passed end to end. v4 re-scored 82.31 native / 83.06 at 224, the same as published.
+- **2026-11-27, Kaggle session 1 (10.9 h, no errors):** H1, A6 and A1 complete; A2 paused at epoch 84/150 (session
+  budget); A3, A4, A5 and C1 not started.
+- **Headline decision (frozen in `skip_choice.json` before any test scoring):** H1 held-out mean over epochs
+  135/140/145/150 = **84.83** vs v4 85.26 (gain −0.43, threshold +0.5). **The skip is not promoted.** v4 stays the
+  headline, A6 is reported only as an ablation row (scored once on the test set, whatever it scores), and C1 uses v4.
+  For the write-up: H1 peaked at 86.33 at epoch 55 and then drifted down to 84.69 at epoch 150. The rule uses
+  only the last epochs, so the peak selects nothing.
+
+### Remaining
+
+| Stage | Left | Estimate |
+|---|---|---|
+| A2 `abl_no_attn14` | epochs 85–150 | about 1.4 h |
+| A3 `abl_no_attn`, A4 `abl_no_gate`, A5 `abl_no_gcv` | 150 epochs each | about 3.1 h each |
+| C1 `acdc` | 150 epochs | about 2 h (1,304 training slices against 2,211 for Synapse) |
+| Scoring | all test sets, on CPU, once training is finished | gated by `SCORE_BUDGET_H` = 3.0 |
+
+The next Kaggle session (`RUN_ONLY = None`) takes A2, A3, A4 and part of A5. A Colab account can run C1 at the same
+time with `RUN_ONLY = 'C1'`, because the Kaggle session won't reach C1. Never run the same stage in two sessions at once.
