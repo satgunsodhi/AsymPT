@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from asympt.datasets.slice_dataset import (Adj3, SynapseSliceDataset, case_to_indices,
-                                    pick_val_cases, run_adj3_checks)
+                                    pick_val_cases, run_adj3_checks, organ_weighted_sampler)
 
 
 @pytest.fixture(scope='module')
@@ -137,3 +137,29 @@ def test_small_rotation_stays_small(tiny_dir):
 def test_rotation_defaults_reproduce_v3(tiny_dir):
     ds = SynapseSliceDataset(tiny_dir, img_size=32, augment=True, show_progress=False)
     assert ds.rot90 and ds.small_rotation_deg == 0.0
+
+
+def test_organ_sampler_weights_follow_subset_positions():
+    labels = [torch.zeros(4, 4, dtype=torch.long) for _ in range(6)]
+    labels[1][0, 0] = 2; labels[4][1, 1] = 2
+    s = organ_weighted_sampler(labels, idxs=[4, 0, 1], organ=2, factor=3.0)
+    assert s.weights.tolist() == [3.0, 1.0, 3.0]
+    assert s.num_samples == 3 and s.replacement
+
+
+def test_organ_sampler_raises_draw_rate():
+    labels = [torch.full((2, 2), 2 if i < 10 else 0) for i in range(100)]
+    g = torch.Generator().manual_seed(0)
+    s = organ_weighted_sampler(labels, list(range(100)), factor=3.0, generator=g)
+    draws = torch.tensor([i for _ in range(10) for i in iter(s)])   # 10 epochs of 100 draws
+    frac = (draws < 10).float().mean().item()
+    assert 0.15 < frac < 0.40          # expected 30/120 = 0.25
+
+
+def test_organ_sampler_reseed_repeats_order():
+    labels = [torch.full((2, 2), i % 3) for i in range(30)]
+    g = torch.Generator()
+    s = organ_weighted_sampler(labels, list(range(30)), generator=g)
+    g.manual_seed(7); a = list(iter(s))
+    g.manual_seed(7); b = list(iter(s))
+    assert a == b

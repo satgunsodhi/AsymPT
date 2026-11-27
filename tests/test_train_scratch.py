@@ -2,6 +2,7 @@ import pytest
 import torch
 from torch.utils.data import DataLoader, Dataset
 
+from asympt.datasets.slice_dataset import organ_weighted_sampler
 from asympt.utils.train_scratch import WarmupEMA, soft_class_weights, train_scratch
 
 
@@ -82,6 +83,40 @@ def test_pause_resume_matches_uninterrupted(tmp_path):
     best = torch.load(tmp_path / 'b' / 'r_best.pth', weights_only=False)
     assert best['epoch'] == s3['best_epoch'] and 'shadow' in best['ema_state_dict']
     assert 'optimizer_state_dict' not in best          # best is a weights file, not a resume point
+
+
+def _sampler_loaders():
+    ds = _Toy()
+    g = torch.Generator().manual_seed(42)
+    sampler = organ_weighted_sampler([it[1] for it in ds.items], list(range(len(ds))),
+                                     organ=2, factor=3.0, generator=g)
+    tr = DataLoader(ds, batch_size=3, sampler=sampler, drop_last=True, generator=g)
+    va = DataLoader(ds, batch_size=4, shuffle=False)
+    return tr, va
+
+
+def test_pause_resume_matches_uninterrupted_with_sampler(tmp_path):
+    tr, va = _sampler_loaders()
+    a = train_scratch(_net(), tr, va, _ce, torch.device('cpu'), out_dir=tmp_path / 'a', tag='r', **KW)
+    assert a['status'] == 'complete' and a['epoch'] == 6
+
+    tr, va = _sampler_loaders()
+    s1 = train_scratch(_net(), tr, va, _ce, torch.device('cpu'), out_dir=tmp_path / 'b', tag='r',
+                       max_epochs_this_session=1, **KW)
+    assert s1['status'] == 'paused' and s1['epoch'] == 1
+    tr, va = _sampler_loaders()                      # fresh process: new loader, same seed
+    s2 = train_scratch(_net(), tr, va, _ce, torch.device('cpu'), out_dir=tmp_path / 'b', tag='r',
+                       max_epochs_this_session=3, **KW)
+    assert s2['status'] == 'paused' and s2['epoch'] == 4
+    tr, va = _sampler_loaders()
+    s3 = train_scratch(_net(), tr, va, _ce, torch.device('cpu'), out_dir=tmp_path / 'b', tag='r', **KW)
+    assert s3['status'] == 'complete' and s3['epoch'] == 6
+
+    ka = torch.load(tmp_path / 'a' / 'r_last.pth', weights_only=False)
+    kb = torch.load(tmp_path / 'b' / 'r_last.pth', weights_only=False)
+    for k, v in ka['model_state_dict'].items():
+        assert torch.equal(v, kb['model_state_dict'][k]), k
+    assert list(a['history']['train_loss']) == list(s3['history']['train_loss'])
 
 
 def test_complete_run_is_not_trained_again(tmp_path):

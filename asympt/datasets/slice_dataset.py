@@ -20,7 +20,7 @@ import h5py
 import numpy as np
 import torch
 import torch.nn.functional as F
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, WeightedRandomSampler
 
 
 class SynapseSliceDataset(Dataset):
@@ -312,6 +312,20 @@ def case_to_indices(ds) -> Dict[str, List[int]]:
     for i, c in enumerate(ds.cases):
         out[c].append(i)
     return {c: sorted(v, key=lambda i: ds.slices[i]) for c, v in sorted(out.items())}
+
+
+def organ_weighted_sampler(labels: Sequence[torch.Tensor], idxs: Sequence[int], organ: int = 2,
+                           factor: float = 3.0, generator: torch.Generator = None) -> WeightedRandomSampler:
+    """Sampler that draws slices containing `organ` `factor` times as often.
+
+    `weights[j]` belongs to position j of the subset (as in `Adj3(base, idxs)`), i.e. to
+    base slice idxs[j]. Draws are with replacement, len(idxs) per epoch. Pass the SAME
+    generator to the DataLoader: `train_scratch` reseeds `train_loader.generator` every
+    epoch, which then also reseeds this sampler (resume-stable batches).
+    """
+    w = torch.tensor([float(factor) if bool((labels[int(i)] == organ).any()) else 1.0 for i in idxs],
+                     dtype=torch.double)
+    return WeightedRandomSampler(w, num_samples=len(w), replacement=True, generator=generator)
 
 
 def organ_voxel_counts(ds, case: str, organs=range(1, 9)) -> Dict[int, int]:
