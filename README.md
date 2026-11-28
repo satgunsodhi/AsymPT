@@ -51,6 +51,31 @@ all share one orientation, so 90° turns only show the model poses it never meet
 only (+1.50 Dice there). On the test set it adds **+0.90** Dice (paired SE 0.34, 10 of 12 cases improved), and 336²
 input adds a further **+1.31** (SE 0.30, 11 of 12).
 
+### Ablations
+
+Each variant changes one part of v4, is trained on all 18 training volumes with the v4 recipe, and is scored once
+(native 512² grid). Δ is the paired per-case difference from v4, with its standard error.
+
+| Variant | Params | GFLOPs | Dice | Δ (SE) | Cases better | HD95 (vox) |
+|---|---|---|---|---|---|---|
+| **v4** | 20.13M | 30.01 | **82.31** | – | – | **7.97** |
+| A1 no attention at 28² | 19.67M | 29.27 | 82.46 | +0.15 (0.26) | 7/12 | 9.84 |
+| A2 conv bottleneck at 14² | 20.10M | 29.95 | 81.45 | −0.86 (0.28) | 3/12 | 8.73 |
+| A3 no self-attention | 19.64M | 29.21 | 81.34 | −0.98 (0.51) | 3/12 | 8.35 |
+| A4 concatenation, no gate | 20.11M | 30.01 | 81.96 | −0.35 (0.49) | 5/12 | 9.30 |
+| A5 no global context vector | 19.80M | 30.01 | 82.16 | −0.15 (0.27) | 4/12 | 8.48 |
+| A6 112² skip from the stem | 20.11M | 29.56 | 82.83 | +0.52 (0.31) | 8/12 | 8.76 |
+
+Attention at 14² carries most of the gain; the 28² attention branch leaves Dice unchanged but lowers HD95. A6 was
+a headline candidate under the held-out rule and was not adopted (84.83 vs 85.26 held-out Dice).
+
+### ACDC (cardiac MRI)
+
+The v4 recipe, unchanged apart from 4 classes and per-slice intensity standardisation, on the MT-UNet split of ACDC
+(70 / 10 / 20 patients, 40 test volumes): **90.18 ± 3.44** mean Dice (RV 88.56, Myo 87.16, LV 94.84).
+
+All logs and per-case scores: [`outputs/ablation_acdc/`](outputs/ablation_acdc/).
+
 ### Comparison with published models
 
 | Model | Type | Dice ↑ | Params | FLOPs |
