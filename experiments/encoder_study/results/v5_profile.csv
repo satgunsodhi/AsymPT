@@ -1,0 +1,3 @@
+Key,Tag,Change,InputSize,Params,Params_M,GFLOPs
+v4,final18_upright,"none (v4, published headline, re-scored)",224,20129745,20.13,30.01
+F5,final18_v5,v5: ConvNeXt-Tiny encoder,224,38029321,38.03,37.14

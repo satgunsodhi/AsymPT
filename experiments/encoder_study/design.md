@@ -1,6 +1,6 @@
 # v5 design (DRAFT, for review)
 
-Date: 2026-11-28. Status: approved direction; plan in `docs/superpowers/plans/2026-11-28-v5.md`. Runs in a second
+Date: 2026-11-28. Status: approved direction; plan in `plan.md`. Runs in a second
 Kaggle kernel (`AsymPT_v5.ipynb`, Drive folder `V5_150ep`) alongside the ablation kernel; a background Kaggle session
 runs about 12 h, so D1 + D2 fit in one session and final18_v5 + scoring in the next.
 

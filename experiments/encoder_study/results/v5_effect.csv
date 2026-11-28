@@ -1,0 +1,2 @@
+Key,Tag,Change,N cases,Mean diff (native Dice),Paired SE,Cases better
+F5,final18_v5,v5: ConvNeXt-Tiny encoder,12,-0.22,0.47,6/12

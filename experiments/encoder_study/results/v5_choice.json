@@ -1,0 +1,50 @@
+{
+ "d1": {
+  "stage": "D1",
+  "tag": "dev3s_convnext",
+  "flags": {
+   "encoder_name": "convnext_tiny"
+  },
+  "gb_factor": null,
+  "heldout_mean": 86.46,
+  "reference": 85.26,
+  "gain": 1.2,
+  "margin": 0.5,
+  "promoted": true,
+  "epochs": [
+   135,
+   140,
+   145,
+   150
+  ],
+  "heldout_cases": [
+   "case0033",
+   "case0031",
+   "case0010"
+  ]
+ },
+ "d2": {
+  "stage": "D2",
+  "tag": "dev3s_gbsample",
+  "flags": {
+   "encoder_name": "convnext_tiny"
+  },
+  "gb_factor": 3.0,
+  "heldout_mean": 85.76,
+  "reference": 86.46,
+  "gain": -0.7,
+  "margin": 0.5,
+  "promoted": false,
+  "epochs": [
+   135,
+   140,
+   145,
+   150
+  ],
+  "heldout_cases": [
+   "case0033",
+   "case0031",
+   "case0010"
+  ]
+ }
+}

@@ -8,7 +8,7 @@
 
 **Tech Stack:** PyTorch, timm 1.0.x (`convnext_tiny.fb_in22k_ft_in1k`), pytest, Jupyter (Kaggle T4).
 
-**Spec:** `docs/superpowers/specs/2026-11-28-v5-design-draft.md`
+**Spec:** `design.md`
 
 ## Global Constraints
 
