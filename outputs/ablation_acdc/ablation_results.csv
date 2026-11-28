@@ -1,0 +1,15 @@
+Key,Tag,Change,Role,InputSize,Batch,Epoch,Resolution,Dice,Dice_std,HD95_vox,HD95_std_vox
+v4,final18_upright,"none (v4, published headline, re-scored)",headline,224,12,150,native 512,82.31,5.64,7.97,6.65
+A1,abl_no_attn28,no attention at 28² (CNN branch only),ablation,224,12,150,native 512,82.46,5.48,9.84,7.54
+A2,abl_no_attn14,no attention at 14² (conv bottleneck),ablation,224,12,150,native 512,81.45,5.9,8.73,7.29
+A3,abl_no_attn,no self-attention (no Transformer at 28² or 14²),ablation,224,12,150,native 512,81.34,6.32,8.35,6.87
+A4,abl_no_gate,ungated fusion (concatenation),ablation,224,12,150,native 512,81.96,5.88,9.3,8.44
+A5,abl_no_gcv,no global context vector,ablation,224,12,150,native 512,82.16,5.9,8.48,7.37
+A6,abl_skip_stem,real 112² skip (encoder stem),ablation,224,12,150,native 512,82.83,5.77,8.76,7.67
+v4,final18_upright,"none (v4, published headline, re-scored)",headline,224,12,150,224 (model grid),83.06,5.7,4.58,4.11
+A1,abl_no_attn28,no attention at 28² (CNN branch only),ablation,224,12,150,224 (model grid),83.14,5.5,5.46,5.29
+A2,abl_no_attn14,no attention at 14² (conv bottleneck),ablation,224,12,150,224 (model grid),82.18,5.92,5.24,4.67
+A3,abl_no_attn,no self-attention (no Transformer at 28² or 14²),ablation,224,12,150,224 (model grid),82.06,6.37,5.03,4.29
+A4,abl_no_gate,ungated fusion (concatenation),ablation,224,12,150,224 (model grid),82.71,5.91,5.32,5.26
+A5,abl_no_gcv,no global context vector,ablation,224,12,150,224 (model grid),82.89,5.94,5.14,4.53
+A6,abl_skip_stem,real 112² skip (encoder stem),ablation,224,12,150,224 (model grid),83.58,5.85,5.37,4.86

@@ -1,0 +1,9 @@
+Key,Tag,Change,InputSize,Params,Params_M,GFLOPs
+v4,final18_upright,"none (v4, published headline, re-scored)",224,20129745,20.13,30.01
+A1,abl_no_attn28,no attention at 28² (CNN branch only),224,19665129,19.67,29.27
+A2,abl_no_attn14,no attention at 14² (conv bottleneck),224,20104737,20.1,29.95
+A3,abl_no_attn,no self-attention (no Transformer at 28² or 14²),224,19640121,19.64,29.21
+A4,abl_no_gate,ungated fusion (concatenation),224,20113073,20.11,30.01
+A5,abl_no_gcv,no global context vector,224,19799761,19.8,30.01
+A6,abl_skip_stem,real 112² skip (encoder stem),224,20112081,20.11,29.56
+C1,acdc,ACDC model (4 classes),224,20127650,20.13,29.99

@@ -1,0 +1,2 @@
+Key,Tag,Architecture,Dataset,Resolution,Epoch,Batch,Dice,Dice_std,HD95_vox,HD95_std_vox,RV_Dice,Myo_Dice,LV_Dice,RV_HD95_vox,Myo_HD95_vox,LV_HD95_vox
+C1,acdc,v4,"ACDC test (20 patients, ED + ES)",224 (native grid of this copy),150,12,90.18,3.44,1.36,0.89,88.56,87.16,94.84,1.99,1.07,1.01

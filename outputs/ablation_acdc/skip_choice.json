@@ -1,0 +1,18 @@
+{
+ "skip_heldout_mean": 84.83,
+ "v4_heldout_mean": 85.26,
+ "gain": -0.43,
+ "margin": 0.5,
+ "epochs_averaged": [
+  135,
+  140,
+  145,
+  150
+ ],
+ "promoted": false,
+ "heldout_cases": [
+  "case0033",
+  "case0031",
+  "case0010"
+ ]
+}
