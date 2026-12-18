@@ -8,6 +8,7 @@
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?logo=pytorch&logoColor=white)
 [![Weights](https://img.shields.io/badge/weights-v1.0.0-2ea44f)](https://github.com/satgunsodhi/AsymPT/releases/latest)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25392220-blue)](https://doi.org/10.5281/zenodo.25392220)
 
 </div>
 
@@ -276,9 +277,10 @@ the paper for the statement.
 ```bibtex
 @software{sodhi2026asympt,
   author  = {Sodhi, Satgun Singh and Nagaraju, Dega},
-  title   = {{AsymPT}: Asymmetric Parallel Transformer for Medical Image Segmentation},
+  title   = {{AsymPT}: Asymmetric Parallel Transformer for Medical Image Segmentation (code, trained weights and results)},
   year    = {2026},
-  version = {1.0.0},
+  version = {1.1.0},
+  doi     = {10.5281/zenodo.25392220},
   url     = {https://github.com/satgunsodhi/AsymPT}
 }
 ```
