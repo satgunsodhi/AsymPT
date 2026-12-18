@@ -16,15 +16,15 @@ off: a convolutional encoder throughout, with self-attention added only at the t
 branch working beside a convolution branch at 28² (fused by a learned gate) and as a stack of Swin blocks at the
 14² bottleneck, where global context matters most. With 20.1M parameters it is about a fifth of the size of TransUNet.
 
-**Authors:** Satgun Singh Sodhi and Dega Nagaraju (supervisor, corresponding author), School of Computer Science and
+**Authors:** Satgun Singh Sodhi and Dega Nagaraju (corresponding author), School of Computer Science and
 Engineering, Vellore Institute of Technology, Vellore, India.
 
 **Highlights**
 
 - **82.31 Dice** on Synapse (8 organs, native 512² grid) for the headline model at 224², and **83.62** for the same
   network at 336² input, reported as a separate row.
-- **A strict protocol:** every model choice made on held-out training volumes, the last epoch used, the test set scored
-  once, single forward pass, no test-time augmentation.
+- **A held-out protocol:** model choices made on held-out training volumes (apart from the removal of mirror flips,
+  described in the paper), the last epoch used, each model scored once on the test set, single forward pass.
 - **Released weights** for all reported models, and the **executed notebook of every training session**, so each
   number in this README can be traced to the run that produced it.
 
@@ -82,22 +82,20 @@ All logs and per-case scores: [`outputs/ablation_acdc/`](outputs/ablation_acdc/)
 |---|---|---|---|---|
 | U-Net | 2D | 76.85 | 34.5M | 65.5G |
 | TransUNet | 2D | 77.48 | 105.3M | 38.5G |
-| UNETR | 3D | 78.35 ‡ | 92.5M | 75.8G |
+| UNETR | 3D | 78.35 | 92.5M | 75.8G |
 | Swin-Unet | 2D | 79.13 | 27.1M | 5.9G |
 | MISSFormer | 2D | 81.96 | 35.5M | 7.3G |
 | **AsymPT v4** | **2D** | **82.31** | **20.1M** | **30.0G** |
-| Swin UNETR | 3D | 83.48 ‡ | 62.8M | 384.2G |
+| Swin UNETR | 3D | 83.48 | 62.8M | 384.2G |
 | AsymPT, 336² input | 2D | 83.62 | 20.1M | 67.7G |
-| EMCAD (PVT-EMCAD-B2) | 2D | 83.63 † | 26.8M | 5.6G |
+| EMCAD (PVT-EMCAD-B2) | 2D | 83.63 | 26.8M | 5.6G |
 | LUCF-Net | 2D | 84.14 | 6.9M | 6.6G |
-| MERIT (Cascaded) | 2D | 84.90 † | 147.9M | 33.3G |
+| MERIT (Cascaded) | 2D | 84.90 | 147.9M | 33.3G |
 
 <sub>Dice from each model's paper (U-Net as reported by Swin-Unet; UNETR and Swin UNETR as retrained by UNETR++).
 Parameters and FLOPs: U-Net to MISSFormer from M3-TransUNet (224² input), 3D models from UNETR++, the rest from their
 own papers. Profilers differ and many count a multiply-add as one FLOP where AsymPT's count uses two, so FLOPs are
-indicative only.<br>
-† The released training code scores the test set during training and keeps the checkpoint with the best test Dice.<br>
-‡ Retrained by UNETR++, whose released inference averages mirrored predictions by default (flip TTA).</sub>
+indicative only.</sub>
 
 Full tables (HD95, 224² scores, per-case results, the earlier runs v2 and v3, remaining failure cases):
 [`docs/EVALUATION_AND_BENCHMARKS.md`](docs/EVALUATION_AND_BENCHMARKS.md).
@@ -229,8 +227,8 @@ and use the last one.
 | v3 (and v2) | [`AsymPT_Workflow.ipynb`](AsymPT_Workflow.ipynb) → [`outputs/retrain_run_v3/`](outputs/retrain_run_v3/), [`outputs/retrain_run/`](outputs/retrain_run/) |
 | Executed notebooks of every session | [`runs/`](runs/MANIFEST.md) |
 
-Both notebooks install `asympt` at a pinned commit, train the development models (15 volumes, 3 held out for every
-decision) and the final model on all 18 training volumes, then score the 12 test volumes once. They resume across
+Both notebooks install `asympt` at a pinned commit, train the development models (15 volumes, 3 held out for the
+model choices) and the final model on all 18 training volumes, then score the 12 test volumes once. They resume across
 12-hour GPU sessions through Google Drive. They are kept as they ran: on Kaggle they read a `GITHUB_TOKEN` secret
 (the repository was private then; it is no longer needed: `pip install git+https://github.com/satgunsodhi/AsymPT.git@<commit>`)
 and `GDRIVE_*` secrets for the resume state. Run elsewhere, they skip Drive and read `./data/synapse`.
@@ -267,6 +265,11 @@ Documentation index: [`docs/README.md`](docs/README.md).
 3. Tan, M., & Le, Q. (2019). *EfficientNet: Rethinking Model Scaling for Convolutional Neural Networks*. ICML 2019. [arXiv:1905.11946](https://arxiv.org/abs/1905.11946)
 4. Kervadec, H., et al. (2019). *Boundary loss for highly unbalanced segmentation*. MIDL 2019. [arXiv:1812.07032](https://arxiv.org/abs/1812.07032)
 5. Cao, H., et al. (2021). *Swin-Unet: Unet-like Pure Transformer for Medical Image Segmentation*. [arXiv:2105.05537](https://arxiv.org/abs/2105.05537)
+
+## Use of AI tools
+
+Parts of the code and of the paper's text were developed with the assistance of generative AI tools; see the Methods of
+the paper for the statement.
 
 ## Citation
 
