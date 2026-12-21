@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?logo=pytorch&logoColor=white)
-[![Weights](https://img.shields.io/badge/weights-v1.0.0-2ea44f)](https://github.com/satgunsodhi/AsymPT/releases/latest)
+[![Weights](https://img.shields.io/badge/weights-latest%20release-2ea44f)](https://github.com/satgunsodhi/AsymPT/releases/latest)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25392220-blue)](https://doi.org/10.5281/zenodo.25392220)
 
 </div>
@@ -139,7 +139,7 @@ cd AsymPT
 pip install -r requirements.txt
 
 # headline weights (81 MB)
-curl -LO https://github.com/satgunsodhi/AsymPT/releases/download/v1.0.0/asympt_v4_upright_224.pth
+curl -LO https://github.com/satgunsodhi/AsymPT/releases/latest/download/asympt_v4_upright_224.pth
 ```
 
 ```python
